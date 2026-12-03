@@ -57,3 +57,34 @@ begin
     end loop;
   end loop;
 end $$;
+
+-- Release conditions (added 3 Dec 2026 for acceptance test 5). Condition-based; page references to confirm against the PDF.
+do $$
+declare
+  lead uuid := (select id from profiles where email = 'hai.lead@staging.test');
+  k uuid := (select id from delivery_contracts where name = 'Fit-out, MEP and landscape works (draft)');
+  rid uuid;
+begin
+  perform set_config('role', 'authenticated', true);
+  perform set_config('request.jwt.claims', json_build_object('sub', lead, 'role', 'authenticated')::text, true);
+  insert into delivery_clause_rules (contract_id, clause, topic, action, responsible, trigger_event, note, pdf_pages)
+  values (k, '14.9', 'Retention', 'Certify release of first 5% retention (Works or Section)', 'engineer', 'toc_issued',
+          'Condition: TOC issued for the Works or the Section; for a Section, release is pro rata. Release is a certificate, never automatic.', '')
+  returning id into rid;
+  insert into delivery_rule_candidates (rule_id, duration, unit, source) values (rid, 28, 'calendar_days', '14.6 certification cycle (draft; confirm)');
+  insert into delivery_clause_rules (contract_id, clause, topic, action, responsible, trigger_event, note, pdf_pages)
+  values (k, '14.9', 'Retention', 'Certify release of second 5% retention', 'engineer', 'dnp_expired',
+          'Condition: defects notification period expired and outstanding work complete. Release is a certificate, never automatic.', '')
+  returning id into rid;
+  insert into delivery_rule_candidates (rule_id, duration, unit, source) values (rid, 28, 'calendar_days', '14.6 certification cycle (draft; confirm)');
+  insert into delivery_clause_rules (contract_id, clause, topic, action, responsible, trigger_event, note, pdf_pages)
+  values (k, '11.9', 'Defects', 'Engineer issues Performance Certificate', 'engineer', 'dnp_expired',
+          'Condition: Contractor has supplied all documents and completed and tested all Works including remedying defects.', '117-118')
+  returning id into rid;
+  insert into delivery_rule_candidates (rule_id, duration, unit, source) values (rid, 28, 'calendar_days', '11.9: 28 days after the latest expiry date');
+  insert into delivery_clause_rules (contract_id, clause, topic, action, responsible, trigger_event, note, pdf_pages)
+  values (k, '4.2', 'Performance security', 'Employer returns performance security', 'employer', 'performance_certificate_issued',
+          'Condition: Performance Certificate issued and copy received by Employer.', '73-75')
+  returning id into rid;
+  insert into delivery_rule_candidates (rule_id, duration, unit, source) values (rid, 21, 'calendar_days', '4.2: 21 days after receiving a copy of the Performance Certificate');
+end $$;
