@@ -42,3 +42,9 @@ and set department heads in `departments.head_id`.
 Role pages (head's JRF form with finance block, HAI project page with RIBA stages, authorities and change
 orders, admin pages, delegation page), the email sender for the `notifications` outbox, procurement / contract
 approval steps, file storage in Drive.
+
+## Hosting
+
+- Database: Supabase project `jghvyqxpghaeakrizupq` (migrations `supabase/migrations/0001` to `0003`, applied 2026-12-03).
+- Web: Vercel project `hai-jrf`, root directory `jrf-app`, production branch `claude/project-thread-aorrss`.
+- Environment variables: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` (publishable key, not secret).
