@@ -67,6 +67,8 @@ main:has(.jrf-layout) { max-width: 1320px; }
 .steps .step-now .dot { border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent); }
 .steps .step-now { font-weight: 600; }
 .steps .step-todo { color: var(--muted); }
+.steps .step-na { color: var(--muted); }
+.steps .step-na .dot { border-style: dashed; }
 .sp-here { color: var(--accent); }
 #action { scroll-margin-top: 16px; }
 @media (max-width: 900px) {

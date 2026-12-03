@@ -11,6 +11,12 @@ const STEP_OF: Partial<Record<Status, string>> = {
   handover_review: "handover", completed: "done",
 };
 
+// Statuses that close the request at a step before Completed: that step is the endpoint,
+// earlier steps keep their ticks, later steps are not applicable.
+const ENDPOINT: Partial<Record<Status, { step: string; note: string }>> = {
+  closed_covered: { step: "hai", note: "Closed: already covered" },
+};
+
 export default function StatusPanel(props: {
   jrfNo: string; status: Status; statusLabel: string; waitingFor: string; respondBy: string; overdue: boolean;
   priorityLegal: boolean; unbudgeted: boolean; beforeSuspend: Status | null; closed: boolean; hasAction: boolean;
@@ -28,7 +34,8 @@ export default function StatusPanel(props: {
     { key: "done", label: "Completed", who: "" },
   ];
   const effective = props.status === "suspended" ? props.beforeSuspend : props.status;
-  const currentKey = effective ? STEP_OF[effective] : undefined;
+  const end = ENDPOINT[props.status];
+  const currentKey = end ? end.step : effective ? STEP_OF[effective] : undefined;
   const cur = currentKey ? steps.findIndex((s) => s.key === currentKey) : -1;
   const returned = props.status === "returned_to_originator" || props.status === "returned_to_head";
 
@@ -43,11 +50,15 @@ export default function StatusPanel(props: {
       </>}
       <ol className="steps">
         {steps.map((s, i) => {
-          const state = props.status === "completed" || (cur >= 0 && i < cur) ? "done" : i === cur ? "now" : "todo";
+          const state = end
+            ? (i <= cur ? "done" : "na")
+            : props.status === "completed" || (cur >= 0 && i < cur) ? "done" : i === cur ? "now" : "todo";
           return (
             <li key={s.key} className={`step-${state}`}>
               <span className="dot" aria-hidden>{state === "done" ? "✓" : ""}</span>
-              <span>{s.label}{s.who && <span className="muted"> · {s.who}</span>}{state === "now" && <strong className="sp-here"> ← here</strong>}</span>
+              <span>{s.label}{s.who && <span className="muted"> · {s.who}</span>}{state === "now" && <strong className="sp-here"> ← here</strong>}
+                {end && i === cur && <strong className="sp-here"> · {end.note}</strong>}
+                {state === "na" && <span className="muted"> · Not applicable</span>}</span>
             </li>
           );
         })}
