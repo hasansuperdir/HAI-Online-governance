@@ -25,6 +25,7 @@ export function stageNote(stage: number | null, status: Status, financeReturned 
   if (status === "completed" && stage === 6) return "Completed, accepted by owner";
   if (status === "completed") return stage === 8 ? "End of life recorded" : "In use by owner";
   if (status === "handover_review") return "Owner checking against signed scope";
+  if (stage === 6 && (status === "active" || status === "emo_decision")) return "Returned by owner, HAI closing out";
   if (status === "emo_review") return "With EMO";
   if (stage >= 3 && stage <= 5) return "In progress";
   return "";
