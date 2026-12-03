@@ -10,6 +10,8 @@ import SectionNav from "@/components/SectionNav";
 import { StageList, StageEvents, StageForm, type StageEvent } from "./Lifecycle";
 import { stageNote } from "@/lib/lifecycle";
 import { PURPOSE, supersededBy } from "@/lib/delivery";
+import HandoverPackages, { loadPackages } from "@/components/HandoverPackages";
+import { decideHandover } from "@/app/delivery/actions";
 import JrfForm, { type JrfFields, type BudgetCode } from "./JrfForm";
 import Controls, { type Baseline, type Report } from "./Controls";
 import { saveProjectIdentity, saveRequest } from "./formActions";
@@ -66,6 +68,7 @@ export default async function JrfPage({ params, searchParams }: {
     : [];
   const linkFor = (path: string) => signed.find((s) => s.path === path)?.signedUrl;
   // Project documents formally issued to the shared JRF. Working revisions, reviews and team-only issues never appear here.
+  const pkgs = workspace ? await loadPackages(id) : [];
   const { data: shared } = await supabase.from("delivery_doc_issues")
     .select("id, revision_id, document_id, purpose, transmittal_ref, issued_at, revision:delivery_doc_revisions(id, rev, path, file_name, submitted_at), document:delivery_documents(doc_no, title)")
     .eq("jrf_id", id).eq("visibility", "shared_jrf").order("issued_at", { ascending: false });
@@ -82,7 +85,7 @@ export default async function JrfPage({ params, searchParams }: {
   const iHold = holderCheck === true;
   const has = (r: string) => Boolean(roles?.some((x) => x.role === r));
   const toLegal = o.priority === "legal" && (status === "head_preparing" || status === "returned_to_head");
-  const mine = (iHold ? ACTIONS[status] ?? [] : []).map((a) =>
+  const holderAll = (iHold ? ACTIONS[status] ?? [] : []).map((a) =>
     toLegal && (a.key === "submit" || a.key === "resubmit")
       ? { ...a, label: a.label.replace(/to EMO$/, "to Legal for verification"), to: "Legal, to verify the legal obligation, then EMO" }
       : a);
@@ -114,7 +117,11 @@ export default async function JrfPage({ params, searchParams }: {
   const s8 = sEvents.find((e) => e.stage === 8 && e.kind === "completed") ?? sEvents.filter((e) => e.stage === 8).at(-1);
   const note = stageNote(stage, status, financeReturned, s8?.kind ?? null);
   const isHead = headOf === true;
-  const hasAction = mine.length > 0 || emo.length > 0;
+  // With a Project Delivery workspace, handover goes through the issue-controlled package instead of the plain actions.
+  const mine = workspace ? holderAll.filter((a) => !(status === "active" && a.key === "handover") && !(status === "handover_review" && ["accept", "return"].includes(a.key))) : holderAll;
+  const pendingPkg = workspace && status === "handover_review" ? pkgs.find((p) => !p.decision) : undefined;
+  const decidePkg = iHold && pendingPkg ? pendingPkg : undefined;
+  const hasAction = mine.length > 0 || emo.length > 0 || Boolean(decidePkg);
   const actionOpen = Boolean(act) || open === "action";
   const openId = actionOpen ? "action" : open;
   const errIn = (sec: string) => (error && openId === sec ? <p className="error" role="alert">{error}</p> : null);
@@ -161,6 +168,23 @@ export default async function JrfPage({ params, searchParams }: {
             <Section id="action" title="Your action" status={`Action required · ${STATUS_LABEL[status]}`} open={actionOpen || hasAction}>
               {errIn("action")}
               {mine.length > 0 && <ActionPanel id={id} actions={mine} scope="holder" draft={act && mine.some((a) => a.key === act) ? draft : undefined} lastAction={act} />}
+              {decidePkg && (
+                <div className="form">
+                  <p style={{ margin: 0 }}>Check handover package revision {decidePkg.revision} against the signed scope of work, then accept or return this exact revision.</p>
+                  <HandoverPackages pkgs={[decidePkg]} />
+                  <form action={decideHandover} className="form">
+                    <input type="hidden" name="id" value={id} /><input type="hidden" name="package" value={decidePkg.id} />
+                    <fieldset className="row" style={{ border: 0, padding: 0, gap: 16 }}>
+                      <legend className="muted">Decision on package revision {decidePkg.revision}</legend>
+                      <label className="row" style={{ gap: 6 }}><input type="radio" name="decision" value="accepted" required style={{ width: "auto" }} /> Scope complied: accept. This completes the request.</label>
+                      <label className="row" style={{ gap: 6 }}><input type="radio" name="decision" value="returned" style={{ width: "auto" }} /> Not complied: return to HAI</label>
+                    </fieldset>
+                    <label>Comment (required to return)<textarea name="note" rows={2} maxLength={4000} /></label>
+                    <div><button type="submit">Confirm decision</button></div>
+                  </form>
+                </div>
+              )}
+              {workspace && status === "active" && iHold && <p className="muted" style={{ margin: 0 }}>Handover to the department head is submitted as a handover package from <Link href={`/delivery/${id}?open=gates#gates`}>Project Delivery</Link>.</p>}
               {emo.length > 0 && <div style={{ marginTop: mine.length ? 18 : 0 }}><h3>EMO powers</h3>
                 <p className="muted" style={{ marginTop: 0 }}>Only EMO can suspend or cancel. A reason is required.</p>
                 <ActionPanel id={id} actions={emo} scope="emo" draft={act && emo.some((a) => a.key === act) ? draft : undefined} lastAction={act} /></div>}
@@ -244,6 +268,7 @@ export default async function JrfPage({ params, searchParams }: {
             <StageList current={stage} events={sEvents} />
             {status === "active" && missing.length > 0 && <p className="muted" style={{ margin: 0 }}>Before handover, HAI marks stage {missing.join(", ")} as completed, or skipped with a reason. Entered alone is not enough.</p>}
             {status === "handover_review" && <p style={{ margin: 0 }}>The department head checks the handover against the signed scope. The request is completed only when the head accepts. If returned, it stays open at Stage 6.</p>}
+            {pkgs.length > 0 && <><h3 style={{ marginBottom: 0 }}>Handover package</h3><HandoverPackages pkgs={pkgs} /></>}
             <StageEvents events={sEvents.filter((e) => e.stage <= 6)} />
             {canRecordDelivery && (
               <details><summary>Record a delivery stage (3 to 5)</summary>

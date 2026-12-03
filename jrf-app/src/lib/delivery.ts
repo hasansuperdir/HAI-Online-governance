@@ -23,6 +23,11 @@ export const LOG_LABEL: Record<string, string> = {
   item_raised: "Register entry raised",
   item_updated: "Register entry updated",
   item_closed: "Register entry closed",
+  gate_item_added: "Stage review item added",
+  gate_item_met: "Stage review evidence recorded",
+  handover_submitted: "Handover package submitted",
+  handover_accepted: "Handover package accepted",
+  handover_returned: "Handover package returned",
 };
 
 // Document Control. Review outcome, issue purpose and visibility are separate fields.
@@ -85,3 +90,5 @@ export function previewMetrics(u: UpdateFigures, b: BaselineFigures, requested: 
     forecast_finish: u.forecast_finish, actual_finish: null, finish_delta_days: delta, stale: false, report_version: b?.version ?? null,
   };
 }
+
+export const GATE_STAGES = [3, 4, 5, 6];

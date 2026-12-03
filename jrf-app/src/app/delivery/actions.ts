@@ -165,3 +165,56 @@ export async function closeItem(f: FormData) {
   revalidatePath(`/delivery/${id}`);
   back(id, "raid", error ? plain(error.message) : data?.length ? null : "Not closed: you do not have permission.", "Entry closed.");
 }
+
+// Stage review and handover.
+export async function addGateItem(f: FormData) {
+  const id = String(f.get("id"));
+  const supabase = await supabaseServer();
+  const { error } = await supabase.from("delivery_gate_items").insert({
+    jrf_id: id, stage: Number(f.get("stage")), item: String(f.get("item") || "").trim(), required: f.get("required") === "on",
+  });
+  revalidatePath(`/delivery/${id}`);
+  back(id, "gates", error ? plain(error.message) : null, "Checklist item added.");
+}
+
+export async function recordEvidence(f: FormData) {
+  const id = String(f.get("id"));
+  const supabase = await supabaseServer();
+  const { data, error } = await supabase.from("delivery_gate_items").update({
+    evidence_issue_id: String(f.get("evidence_issue_id") || "") || null, evidence_note: String(f.get("evidence_note") || "").trim(),
+  }).eq("id", String(f.get("item"))).select("id");
+  revalidatePath(`/delivery/${id}`);
+  back(id, "gates", error ? plain(error.message) : data?.length ? null : "Not recorded: you do not have permission.", "Evidence recorded.");
+}
+
+export async function recordStageFromWorkspace(f: FormData) {
+  const id = String(f.get("id"));
+  const supabase = await supabaseServer();
+  const { data: { user } } = await supabase.auth.getUser();
+  const { error } = await supabase.from("lifecycle_events").insert({
+    jrf_id: id, stage: Number(f.get("stage")), kind: String(f.get("kind")), occurred_on: String(f.get("occurred_on") || ""),
+    owner: "HAI", reason: String(f.get("reason") || "").trim(), evidence: String(f.get("evidence") || "").trim(), actor_id: user!.id,
+  });
+  revalidatePath(`/delivery/${id}`);
+  revalidatePath(`/jrf/${id}`);
+  back(id, "gates", error ? (error.message.includes("row-level security") ? "Stages 3 to 5 are recorded by HAI while the project is active." : error.message) : null, "Stage recorded.");
+}
+
+export async function submitHandover(f: FormData) {
+  const id = String(f.get("id"));
+  const issues = f.getAll("issue").map(String);
+  const supabase = await supabaseServer();
+  const { error } = await supabase.rpc("delivery_submit_handover", { p_jrf: id, p_issues: issues, p_note: String(f.get("note") || "") });
+  revalidatePath(`/delivery/${id}`);
+  revalidatePath(`/jrf/${id}`);
+  back(id, "gates", error ? plain(error.message) : null, "Handover package submitted. The request is now with the department head.");
+}
+
+export async function decideHandover(f: FormData) {
+  const id = String(f.get("id"));
+  const decision = String(f.get("decision") || "");
+  const supabase = await supabaseServer();
+  const { error } = await supabase.rpc("delivery_decide_handover", { p_package: String(f.get("package")), p_decision: decision, p_note: String(f.get("note") || "") });
+  revalidatePath(`/jrf/${id}`);
+  redirect(`/jrf/${id}?open=action&` + (error ? `error=${encodeURIComponent(plain(error.message))}` : `ok=${encodeURIComponent(decision === "accepted" ? "Handover accepted. The request is completed." : "Handover returned to HAI.")}`) + "#action");
+}

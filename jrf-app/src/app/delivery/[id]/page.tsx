@@ -6,9 +6,10 @@ import Section from "@/components/Section";
 import SectionNav from "@/components/SectionNav";
 import { CLOSED, HOLDER_LABEL, STATUS_LABEL, type Holder, type Status } from "@/lib/workflow";
 import { stageName, stageNote } from "@/lib/lifecycle";
-import { DELIVERY_ROLE, DELIVERY_ROLES, ITEM_KIND, LOG_LABEL, PURPOSE, REVIEW_STATE, VISIBILITY } from "@/lib/delivery";
+import { DELIVERY_ROLE, DELIVERY_ROLES, GATE_STAGES, ITEM_KIND, LOG_LABEL, PURPOSE, REVIEW_STATE, VISIBILITY } from "@/lib/delivery";
+import HandoverPackages, { loadPackages } from "@/components/HandoverPackages";
 import { date, dayTime, isOverdue, qar, ratio } from "@/lib/format";
-import { addMember, addMilestone, closeItem, moveMilestone, prepareUpdate, raiseItem, registerDocument, removeMember, setLead } from "../actions";
+import { addGateItem, addMember, addMilestone, closeItem, moveMilestone, prepareUpdate, raiseItem, recordEvidence, recordStageFromWorkspace, registerDocument, removeMember, setLead, submitHandover } from "../actions";
 
 type Person = { full_name: string; email: string } | null;
 const who = (p: Person) => p?.full_name || p?.email || "";
@@ -27,7 +28,7 @@ export default async function DeliveryWorkspace({ params, searchParams }: {
     .eq("jrf_id", id).maybeSingle();
   if (!ws) notFound();
 
-  const [{ data: o }, { data: members }, { data: log }, { data: metricsRows, error: metricsError }, { data: canManage }, { data: hai }, { data: docs, error: docsError }, { data: canEdit }, { data: canApprove }, { data: milestones }, { data: updates }, { data: items }] = await Promise.all([
+  const [{ data: o }, { data: members }, { data: log }, { data: metricsRows, error: metricsError }, { data: canManage }, { data: hai }, { data: docs, error: docsError }, { data: canEdit }, { data: canApprove }, { data: milestones }, { data: updates }, { data: items }, { data: gateItems }, { data: stageEvents }, { data: blockers }, { data: issues }, pkgs] = await Promise.all([
     supabase.from("jrf_overview").select("*").eq("id", id).single(),
     supabase.from("delivery_members").select("user_id, role, discipline, added_at, person:profiles!delivery_members_user_id_fkey(full_name, email)").eq("jrf_id", id).order("added_at"),
     supabase.from("delivery_log").select("id, action, detail, created_at, actor:profiles!delivery_log_actor_id_fkey(full_name, email)").eq("jrf_id", id).order("id", { ascending: false }).limit(200),
@@ -40,6 +41,11 @@ export default async function DeliveryWorkspace({ params, searchParams }: {
     supabase.from("delivery_milestones").select("id, name, baseline_date, forecast_date, actual_date").eq("jrf_id", id).order("baseline_date"),
     supabase.from("delivery_updates").select("id, status_date, pv, ev, ac, etc_bottom_up, forecast_finish, prepared_at, published_at, preparer:profiles!delivery_updates_prepared_by_fkey(full_name, email), publisher:profiles!delivery_updates_published_by_fkey(full_name, email)").eq("jrf_id", id).order("prepared_at", { ascending: false }),
     supabase.from("delivery_items").select("id, ref, kind, title, detail, owner_id, due_date, likelihood, impact, scope_change, days_impact, cost_impact, change_order, status, closure_note, closed_at, created_at").eq("jrf_id", id).order("status", { ascending: false }).order("ref"),
+    supabase.from("delivery_gate_items").select("id, stage, item, required, evidence_issue_id, evidence_note, met_at, meter:profiles!delivery_gate_items_met_by_fkey(full_name, email)").eq("jrf_id", id).order("stage").order("created_at"),
+    supabase.from("lifecycle_events").select("stage, kind, occurred_on, owner, reason, disposition, evidence, created_at").eq("jrf_id", id).order("created_at"),
+    supabase.rpc("delivery_handover_blockers", { p_jrf: id }),
+    supabase.from("delivery_doc_issues").select("id, document_id, revision_id, purpose, visibility, transmittal_ref, issued_at").eq("jrf_id", id).order("issued_at", { ascending: false }),
+    loadPackages(id),
   ]);
   if (!o) notFound();
   const status = o.status as Status;
@@ -68,6 +74,27 @@ export default async function DeliveryWorkspace({ params, searchParams }: {
   const openItems = itemList.filter((x) => x.status === "open");
   const lateItems = openItems.filter((x) => x.due_date && x.due_date < today);
   const raidStatus = !itemList.length ? "None raised" : `${openItems.length} open${lateItems.length ? ` · ${lateItems.length} overdue` : ""}`;
+  const gates = gateItems ?? [];
+  const evs = stageEvents ?? [];
+  const stageState = (n: number) => {
+    const e = evs.filter((x) => x.stage === n);
+    return e.find((x) => x.kind === "completed") ? "Completed" : e.find((x) => x.kind === "skipped") ? "Skipped" : e.length ? "Entered" : "Not started";
+  };
+  const requiredOpen = gates.filter((g) => g.required && !g.met_at).length;
+  const block = (blockers ?? []) as string[];
+  const docById = new Map((docs ?? []).map((x) => [x.id, x]));
+  const issueLabel = (iid: string) => {
+    const i = (issues ?? []).find((x) => x.id === iid);
+    const d = i ? docById.get(i.document_id) : undefined;
+    return i ? `${d?.doc_no ?? "Document"} · ${PURPOSE[i.purpose]} · ${i.transmittal_ref}` : "Issued document";
+  };
+  // Package candidates: current revision, issued to the shared JRF for handover or as record.
+  const eligible = (issues ?? []).filter((i) => i.visibility === "shared_jrf" && ["handover", "record"].includes(i.purpose) && docById.get(i.document_id)?.revision_id === i.revision_id);
+  const latestPkg = pkgs[0];
+  const gateStatus = status === "completed" ? `Handed over${latestPkg ? `, package rev ${latestPkg.revision} accepted` : ""}`
+    : status === "handover_review" ? `Package rev ${latestPkg?.revision ?? ""} with department head`
+    : requiredOpen ? `${requiredOpen} required item${requiredOpen === 1 ? "" : "s"} outstanding`
+    : block.length ? `${block.length} handover blocker${block.length === 1 ? "" : "s"}` : "Ready for handover";
   const memberIds = [...new Set((members ?? []).map((x) => x.user_id))];
   const docList = docs ?? [];
   const inReview = docList.filter((x) => x.review_state === "in_review").length;
@@ -102,7 +129,7 @@ export default async function DeliveryWorkspace({ params, searchParams }: {
             <span className="muted">Forecast finish</span><span>{date(m?.forecast_finish ?? null) || date(o.eta) || "Not reported"}</span>
             <span className="muted">Workspace opened</span><span>{dayTime(ws.opened_at)}{ws.opener ? ` by ${who(ws.opener as unknown as Person)}` : ""}</span>
           </div>
-          <p className="muted" style={{ margin: 0 }}>Stage review and handover are added to this workspace in the next build step.</p>
+          
         </Section>
 
         <Section id="programme" title="Programme and milestones" status={msStatus} open={open === "programme"}>
@@ -254,6 +281,74 @@ export default async function DeliveryWorkspace({ params, searchParams }: {
             </details>
           )}
           <p className="muted" style={{ margin: 0 }}>Entries are never deleted; they are closed with a note. Changes record their effect on scope, programme and cost; the formal change order itself is approved on the shared JRF.</p>
+        </Section>
+
+        <Section id="gates" title="Stage review and handover" status={gateStatus} open={open === "gates"}>
+          {GATE_STAGES.map((n) => {
+            const list = gates.filter((g) => g.stage === n);
+            return (
+              <div key={n}>
+                <h3 style={{ margin: "4px 0" }}>{stageName(n)} <span className="muted" style={{ fontWeight: 400 }}>· {n === 6 ? (status === "completed" ? "Completed" : status === "handover_review" ? "In handover review" : "Handover") : stageState(n)}</span></h3>
+                {!list.length ? <p className="muted" style={{ margin: 0 }}>No review items set.</p> : (
+                  <ul className="stage-list" style={{ margin: 0 }}>{list.map((g) => (
+                    <li key={g.id}>
+                      <span className={g.met_at ? "budget-ok" : g.required ? "overdue" : "muted"}>{g.met_at ? "✓" : "○"}</span> {g.item}{!g.required && <span className="muted"> (optional)</span>}
+                      {g.met_at ? <div className="muted">{g.evidence_issue_id ? issueLabel(g.evidence_issue_id) : g.evidence_note} · {who(g.meter as unknown as Person)}, {dayTime(g.met_at)}</div>
+                        : canEdit && (
+                        <form action={recordEvidence} className="row" style={{ gap: 6, alignItems: "end", marginTop: 4 }}>
+                          <input type="hidden" name="id" value={id} /><input type="hidden" name="item" value={g.id} />
+                          <label>Issued document<select name="evidence_issue_id" defaultValue=""><option value="">None</option>
+                            {(issues ?? []).map((i) => <option key={i.id} value={i.id}>{issueLabel(i.id)}</option>)}</select></label>
+                          <label>or note<input name="evidence_note" maxLength={2000} placeholder="e.g. Design review minutes DRM-04" /></label>
+                          <button type="submit" className="back">Record evidence</button>
+                        </form>)}
+                    </li>))}</ul>
+                )}
+                {n <= 5 && canApprove && ["active", "emo_decision"].includes(status) && stageState(n) !== "Completed" && (
+                  <form action={recordStageFromWorkspace} className="row" style={{ gap: 6, alignItems: "end", marginTop: 6 }}>
+                    <input type="hidden" name="id" value={id} /><input type="hidden" name="stage" value={n} />
+                    <label>Record<select name="kind" defaultValue="completed"><option value="entered">Entered</option><option value="completed">Completed</option><option value="skipped">Skipped</option></select></label>
+                    <label>On<input type="date" name="occurred_on" required defaultValue={today} max={today} /></label>
+                    <label>Reason or evidence<input name="reason" maxLength={500} placeholder="Required for a skip" /></label>
+                    <button type="submit" className="back">Record stage {n}</button>
+                  </form>
+                )}
+              </div>);
+          })}
+          {canApprove && status !== "completed" && (
+            <details><summary>Add a stage review item</summary>
+              <form action={addGateItem} className="form" style={{ marginTop: 10 }}>
+                <input type="hidden" name="id" value={id} />
+                <div className="grid2">
+                  <label>Stage<select name="stage">{GATE_STAGES.map((n) => <option key={n} value={n}>{stageName(n)}</option>)}</select></label>
+                  <label>Item<input name="item" required maxLength={200} placeholder="e.g. Fire strategy approved by Civil Defence" /></label>
+                  <label className="row" style={{ alignItems: "center", gap: 8 }}><input type="checkbox" name="required" defaultChecked style={{ width: "auto" }} /> Required for the stage gate</label>
+                </div>
+                <div><button type="submit">Add item</button></div>
+              </form>
+            </details>
+          )}
+
+          <h3 style={{ marginBottom: 0 }}>Handover package</h3>
+          {status === "active" && (block.length ? (
+            <div><p style={{ margin: 0 }}>Not ready for handover:</p><ul style={{ margin: 0 }}>{block.map((x) => <li key={x}>{x}</li>)}</ul></div>
+          ) : <p className="budget-ok" style={{ margin: 0 }}>✓ Readiness checks passed.</p>)}
+          {status === "active" && canApprove && !block.length && (eligible.length ? (
+            <form action={submitHandover} className="form">
+              <input type="hidden" name="id" value={id} />
+              <fieldset style={{ border: 0, padding: 0, margin: 0 }}><legend className="muted">Documents in the package (current revisions issued to the shared JRF for handover or as record)</legend>
+                {eligible.map((i) => <label key={i.id} className="row" style={{ gap: 8, alignItems: "center" }}><input type="checkbox" name="issue" value={i.id} defaultChecked style={{ width: "auto" }} /> {issueLabel(i.id)}</label>)}
+              </fieldset>
+              <label>Note to the department head (optional)<textarea name="note" rows={2} maxLength={2000} /></label>
+              <div><button type="submit">Submit package and hand over</button></div>
+            </form>
+          ) : <p className="muted" style={{ margin: 0 }}>Issue the handover documents to the shared JRF (purpose For handover or As record) in Document Control first.</p>)}
+          <HandoverPackages pkgs={pkgs} />
+
+          <h3 style={{ marginBottom: 0 }}>Owner records after handover</h3>
+          {!evs.filter((x) => x.stage >= 7).length ? <p className="muted" style={{ margin: 0 }}>None yet. Stage 7 (in use) and Stage 8 (end of life) are recorded on the <Link href={`/jrf/${id}?open=operation#operation`}>shared JRF</Link> after completion.</p> : (
+            <ul style={{ margin: 0 }}>{evs.filter((x) => x.stage >= 7).map((x, k) => <li key={k}>{stageName(x.stage)} · {x.kind} · {date(x.occurred_on)} · {x.owner}{x.disposition ? ` · ${x.disposition}` : ""}</li>)}</ul>
+          )}
         </Section>
 
         <Section id="team" title="Team and permissions" status={`${members?.length ?? 0} member${members?.length === 1 ? "" : "s"}`} open={open === "team"}>
