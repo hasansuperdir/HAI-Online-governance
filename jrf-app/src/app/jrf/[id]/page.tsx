@@ -127,8 +127,8 @@ export default async function JrfPage({ params, searchParams }: {
   const lastAt = lastEvent?.created_at ?? null;
   const reportCount = (reports ?? []).length;
   const ctrlStatus = !m ? "" : m.baseline_version != null
-    ? `Baseline v${m.baseline_version} approved · ${reportCount ? `Last report ${date((reports ?? [])[0]?.status_date)}` : "Report due"}`
-    : m.pending_version ? "Awaiting EMO baseline approval" : "Baseline pending";
+    ? `Baseline v${m.baseline_version} approved · ${reportCount ? `Last report ${date((reports ?? [])[0]?.status_date)}` : "Awaiting progress report"}`
+    : m.pending_version ? "Awaiting EMO baseline approval" : "Awaiting approved baseline";
   const jrfStatus = headEditing ? "Your input needed" : j?.head_signed_at ? `Signed · ${status === "emo_review" ? "Awaiting EMO" : STATUS_LABEL[status]}` : formStarted ? "Being prepared" : "Not started";
 
   return (
@@ -233,8 +233,9 @@ export default async function JrfPage({ params, searchParams }: {
               {errIn("controls")}
               <Controls id={id} baselines={(baselines ?? []) as unknown as Baseline[]} reports={(reports ?? []) as unknown as Report[]}
                 canEnter={isHai && ["hai_review", "active", "emo_decision"].includes(status)}
-                canEnterReport={isHai && ["active", "emo_decision", "handover_review"].includes(status) && (baselines ?? []).some((b) => b.approved_at)}
+                canEnterReport={!workspace && isHai && ["active", "emo_decision", "handover_review"].includes(status) && (baselines ?? []).some((b) => b.approved_at)}
                 canApprove={has("emo")} me={user.id} />
+              {workspace && <p className="muted" style={{ margin: 0 }}>Progress reports on this request are published by the HAI project lead from Project Delivery. The header shows only published reports.</p>}
             </Section>
           )}
 

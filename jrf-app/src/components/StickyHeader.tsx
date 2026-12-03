@@ -38,9 +38,9 @@ export default function StickyHeader(p: {
   if (m?.can_see) {
     if (p.closedCovered) state = "No delivery: the work is covered by an existing LPO / contract";
     else if (reported) state = `Metrics as of ${date(m.status_date)}${m.report_version != null ? ` against baseline v${m.report_version}` : ""}${m.stale ? " (stale, over 35 days old)" : ""}${m.eac_method ? ` · EAC method: ${m.eac_method}` : ""}`;
-    else if (base) state = `Baseline v${m.baseline_version} approved · No progress report yet${m.pending_version ? ` · v${m.pending_version} awaiting EMO approval` : ""}`;
+    else if (base) state = `Baseline v${m.baseline_version} approved · Awaiting progress report${m.pending_version ? ` · v${m.pending_version} awaiting EMO approval` : ""}`;
     else if (m.pending_version) state = `Awaiting EMO baseline approval (v${m.pending_version})`;
-    else state = "Baseline pending";
+    else state = "Awaiting approved baseline";
   }
 
   return (
@@ -77,16 +77,16 @@ export default function StickyHeader(p: {
       {!p.metricsError && m?.can_see && base && (
         <div className="tiles">
           <Tile label={finished ? "Actual finish" : "Forecast finish"} value={finished ? date(finished) : m.forecast_finish ? date(m.forecast_finish) : null}
-            why={reported ? "Not reported" : "No progress report yet"} tone={delta == null ? undefined : delta > 0 ? "bad" : "good"}
+            why={reported ? "Not reported" : "Awaiting progress report"} tone={delta == null ? undefined : delta > 0 ? "bad" : "good"}
             sub={delta != null ? `${days(delta)} vs baseline ${date(m.baseline_finish)}` : `Baseline ${date(m.baseline_finish)}`} />
-          <Tile label="EAC" value={reported ? qarShort(m.eac) : null} why={reported ? "Needs AC above zero or a HAI forecast ETC" : "No progress report yet"}
+          <Tile label="EAC" value={reported ? qarShort(m.eac) : null} why={reported ? "Needs AC above zero or a HAI forecast ETC" : "Awaiting progress report"}
             sub={reported && m.vac != null ? `VAC ${qarShort(m.vac)} · BAC ${qarShort(m.bac)}` : `BAC ${qarShort(m.bac)}`}
             tone={m.vac == null ? undefined : Number(m.vac) < 0 ? "bad" : "good"} />
-          <Tile label="ETC" value={reported ? qarShort(m.etc) : null} why={reported ? "EAC not available" : "No progress report yet"}
+          <Tile label="ETC" value={reported ? qarShort(m.etc) : null} why={reported ? "EAC not available" : "Awaiting progress report"}
             sub={reported ? `${m.eac_method?.includes("HAI") ? "HAI forecast · " : ""}AC ${qarShort(m.ac)}` : undefined} />
-          <Tile label="SPI" value={reported ? ratio(m.spi) : null} why={reported ? "PV is zero" : "No progress report yet"} tone={tone(m.spi)} sub={reported ? `SV ${qarShort(m.sv)}` : undefined} />
-          <Tile label="CPI" value={reported ? ratio(m.cpi) : null} why={reported ? "AC is zero" : "No progress report yet"} tone={tone(m.cpi)} sub={reported ? `CV ${qarShort(m.cv)}` : undefined} />
-          <Tile label="EV" value={reported ? qarShort(m.ev) : null} why="No progress report yet" sub={reported ? `PV ${qarShort(m.pv)}` : undefined} />
+          <Tile label="SPI" value={reported ? ratio(m.spi) : null} why={reported ? "PV is zero" : "Awaiting progress report"} tone={tone(m.spi)} sub={reported ? `SV ${qarShort(m.sv)}` : undefined} />
+          <Tile label="CPI" value={reported ? ratio(m.cpi) : null} why={reported ? "AC is zero" : "Awaiting progress report"} tone={tone(m.cpi)} sub={reported ? `CV ${qarShort(m.cv)}` : undefined} />
+          <Tile label="EV" value={reported ? qarShort(m.ev) : null} why="Awaiting progress report" sub={reported ? `PV ${qarShort(m.pv)}` : undefined} />
         </div>
       )}
     </header>

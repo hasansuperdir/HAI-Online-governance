@@ -87,3 +87,81 @@ export async function issueDocument(f: FormData) {
   revalidatePath(`/jrf/${id}`);
   docBack(id, doc, error ? (error.code === "23505" ? "This revision is already on that transmittal." : plain(error.message)) : null, "Document issued.");
 }
+
+// Programme, progress and the register. The database enforces who may do what.
+const num = (v: FormDataEntryValue | null) => {
+  const s = String(v ?? "").replace(/[,\s]/g, "");
+  return s === "" ? null : Number(s);
+};
+
+export async function addMilestone(f: FormData) {
+  const id = String(f.get("id"));
+  const supabase = await supabaseServer();
+  const { error } = await supabase.from("delivery_milestones").insert({
+    jrf_id: id, name: String(f.get("name") || "").trim(), baseline_date: String(f.get("baseline_date") || ""),
+    forecast_date: String(f.get("forecast_date") || "") || String(f.get("baseline_date") || ""),
+  });
+  revalidatePath(`/delivery/${id}`);
+  back(id, "programme", error ? plain(error.message) : null, "Milestone added.");
+}
+
+export async function moveMilestone(f: FormData) {
+  const id = String(f.get("id"));
+  const supabase = await supabaseServer();
+  const { data, error } = await supabase.from("delivery_milestones").update({
+    forecast_date: String(f.get("forecast_date") || "") || null, actual_date: String(f.get("actual_date") || "") || null,
+  }).eq("id", String(f.get("milestone"))).select("id");
+  revalidatePath(`/delivery/${id}`);
+  back(id, "programme", error ? plain(error.message) : data?.length ? null : "Not changed: you do not have permission.", "Milestone updated.");
+}
+
+export async function prepareUpdate(f: FormData) {
+  const id = String(f.get("id"));
+  const row = { pv: num(f.get("pv")), ev: num(f.get("ev")), ac: num(f.get("ac")), etc_bottom_up: num(f.get("etc_bottom_up")) };
+  if ([row.pv, row.ev, row.ac].some((v) => v == null || !Number.isFinite(v)) || (row.etc_bottom_up != null && !Number.isFinite(row.etc_bottom_up)))
+    back(id, "cost", "PV, EV and AC must be numbers in QAR.", "");
+  const supabase = await supabaseServer();
+  const { data, error } = await supabase.from("delivery_updates").insert({
+    jrf_id: id, status_date: String(f.get("status_date") || ""), ...row,
+    forecast_finish: String(f.get("forecast_finish") || "") || null, evidence: String(f.get("evidence") || "").trim(),
+  }).select("id").single();
+  revalidatePath(`/delivery/${id}`);
+  if (error || !data) back(id, "cost", plain(error?.message ?? "Not saved."), "");
+  redirect(`/delivery/${id}/publish/${data!.id}`);
+}
+
+export async function publishUpdate(f: FormData) {
+  const id = String(f.get("id")), u = String(f.get("update"));
+  const supabase = await supabaseServer();
+  const { error } = await supabase.rpc("delivery_publish_update", { p_update: u });
+  revalidatePath(`/delivery/${id}`);
+  revalidatePath(`/jrf/${id}`);
+  if (error) redirect(`/delivery/${id}/publish/${u}?error=${encodeURIComponent(plain(error.message))}`);
+  back(id, "cost", null, "Update published to the shared JRF.");
+}
+
+export async function raiseItem(f: FormData) {
+  const id = String(f.get("id"));
+  const kind = String(f.get("kind") || "");
+  const int = (k: string) => { const v = num(f.get(k)); return v == null ? null : Math.round(v); };
+  const supabase = await supabaseServer();
+  const { error } = await supabase.from("delivery_items").insert({
+    jrf_id: id, kind, title: String(f.get("title") || "").trim(), detail: String(f.get("detail") || "").trim(),
+    owner_id: String(f.get("owner_id") || "") || null, due_date: String(f.get("due_date") || "") || null,
+    likelihood: kind === "risk" ? int("likelihood") : null, impact: kind === "risk" ? int("impact") : null,
+    scope_change: kind === "change" && f.get("scope_change") === "on",
+    days_impact: kind === "change" ? int("days_impact") : null, cost_impact: kind === "change" ? num(f.get("cost_impact")) : null,
+    change_order: kind === "change" ? String(f.get("change_order") || "").trim() : "",
+  });
+  revalidatePath(`/delivery/${id}`);
+  back(id, "raid", error ? plain(error.message) : null, "Entry added to the register.");
+}
+
+export async function closeItem(f: FormData) {
+  const id = String(f.get("id"));
+  const supabase = await supabaseServer();
+  const { data, error } = await supabase.from("delivery_items").update({ status: "closed", closure_note: String(f.get("closure_note") || "").trim() })
+    .eq("id", String(f.get("item"))).select("id");
+  revalidatePath(`/delivery/${id}`);
+  back(id, "raid", error ? plain(error.message) : data?.length ? null : "Not closed: you do not have permission.", "Entry closed.");
+}

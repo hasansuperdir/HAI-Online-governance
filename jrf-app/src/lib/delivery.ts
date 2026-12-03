@@ -16,6 +16,13 @@ export const LOG_LABEL: Record<string, string> = {
   revision_submitted: "Revision submitted for review",
   review_recorded: "Review recorded",
   document_issued: "Document formally issued",
+  milestone_added: "Milestone added",
+  milestone_updated: "Milestone forecast or actual updated",
+  update_prepared: "Progress update prepared",
+  update_published: "Progress update published to the shared JRF",
+  item_raised: "Register entry raised",
+  item_updated: "Register entry updated",
+  item_closed: "Register entry closed",
 };
 
 // Document Control. Review outcome, issue purpose and visibility are separate fields.
@@ -53,4 +60,28 @@ export function supersededBy(issues: IssueLike[], revs: Map<string, RevLike>): M
     list.forEach((i) => { if (i.revision_id !== latest.revision_id && latestRev) out.set(i.id, latestRev.rev); });
   });
   return out;
+}
+
+
+export const ITEM_KIND: Record<string, string> = { action: "Action", risk: "Risk", issue: "Issue", change: "Change" };
+
+// The same formulas as project_metrics() in the database, applied to an unpublished update for the preview.
+export type UpdateFigures = { status_date: string; pv: number; ev: number; ac: number; etc_bottom_up: number | null; forecast_finish: string | null };
+export type BaselineFigures = { version: number; bac: number; baseline_start: string; baseline_finish: string } | null;
+export function previewMetrics(u: UpdateFigures, b: BaselineFigures, requested: number | null) {
+  const pv = Number(u.pv), ev = Number(u.ev), ac = Number(u.ac);
+  const etcIn = u.etc_bottom_up == null ? null : Number(u.etc_bottom_up);
+  const spi = pv > 0 ? ev / pv : null;
+  const cpi = ac > 0 ? ev / ac : null;
+  const bac = b ? Number(b.bac) : null;
+  const eac = !b ? null : etcIn != null ? ac + etcIn : cpi && cpi > 0 ? bac! / cpi : null;
+  const method = !b ? null : etcIn != null ? "AC + HAI forecast ETC" : cpi && cpi > 0 ? "BAC / CPI" : null;
+  const delta = b && u.forecast_finish
+    ? Math.round((new Date(u.forecast_finish + "T00:00:00Z").getTime() - new Date(b.baseline_finish + "T00:00:00Z").getTime()) / 86400000) : null;
+  return {
+    can_see: true, requested, baseline_version: b?.version ?? null, bac, baseline_start: b?.baseline_start ?? null, baseline_finish: b?.baseline_finish ?? null,
+    pending_version: null, status_date: u.status_date, pv, ev, ac, spi, cpi, sv: ev - pv, cv: ev - ac,
+    eac, eac_method: method, etc: eac != null ? eac - ac : null, vac: eac != null && bac != null ? bac - eac : null,
+    forecast_finish: u.forecast_finish, actual_finish: null, finish_delta_days: delta, stale: false, report_version: b?.version ?? null,
+  };
 }

@@ -6,9 +6,9 @@ import Section from "@/components/Section";
 import SectionNav from "@/components/SectionNav";
 import { CLOSED, HOLDER_LABEL, STATUS_LABEL, type Holder, type Status } from "@/lib/workflow";
 import { stageName, stageNote } from "@/lib/lifecycle";
-import { DELIVERY_ROLE, DELIVERY_ROLES, LOG_LABEL, PURPOSE, REVIEW_STATE, VISIBILITY } from "@/lib/delivery";
-import { date, dayTime, isOverdue } from "@/lib/format";
-import { addMember, registerDocument, removeMember, setLead } from "../actions";
+import { DELIVERY_ROLE, DELIVERY_ROLES, ITEM_KIND, LOG_LABEL, PURPOSE, REVIEW_STATE, VISIBILITY } from "@/lib/delivery";
+import { date, dayTime, isOverdue, qar, ratio } from "@/lib/format";
+import { addMember, addMilestone, closeItem, moveMilestone, prepareUpdate, raiseItem, registerDocument, removeMember, setLead } from "../actions";
 
 type Person = { full_name: string; email: string } | null;
 const who = (p: Person) => p?.full_name || p?.email || "";
@@ -27,7 +27,7 @@ export default async function DeliveryWorkspace({ params, searchParams }: {
     .eq("jrf_id", id).maybeSingle();
   if (!ws) notFound();
 
-  const [{ data: o }, { data: members }, { data: log }, { data: metricsRows, error: metricsError }, { data: canManage }, { data: hai }, { data: docs, error: docsError }, { data: canEdit }] = await Promise.all([
+  const [{ data: o }, { data: members }, { data: log }, { data: metricsRows, error: metricsError }, { data: canManage }, { data: hai }, { data: docs, error: docsError }, { data: canEdit }, { data: canApprove }, { data: milestones }, { data: updates }, { data: items }] = await Promise.all([
     supabase.from("jrf_overview").select("*").eq("id", id).single(),
     supabase.from("delivery_members").select("user_id, role, discipline, added_at, person:profiles!delivery_members_user_id_fkey(full_name, email)").eq("jrf_id", id).order("added_at"),
     supabase.from("delivery_log").select("id, action, detail, created_at, actor:profiles!delivery_log_actor_id_fkey(full_name, email)").eq("jrf_id", id).order("id", { ascending: false }).limit(200),
@@ -36,6 +36,10 @@ export default async function DeliveryWorkspace({ params, searchParams }: {
     supabase.from("user_roles").select("user_id, person:profiles!user_roles_user_id_fkey(full_name, email, is_active)").eq("role", "hai"),
     supabase.from("delivery_doc_status").select("*").eq("jrf_id", id).order("doc_no"),
     supabase.rpc("delivery_can", { uid: user.id, p_jrf: id, perm: "edit" }),
+    supabase.rpc("delivery_can", { uid: user.id, p_jrf: id, perm: "approve" }),
+    supabase.from("delivery_milestones").select("id, name, baseline_date, forecast_date, actual_date").eq("jrf_id", id).order("baseline_date"),
+    supabase.from("delivery_updates").select("id, status_date, pv, ev, ac, etc_bottom_up, forecast_finish, prepared_at, published_at, preparer:profiles!delivery_updates_prepared_by_fkey(full_name, email), publisher:profiles!delivery_updates_published_by_fkey(full_name, email)").eq("jrf_id", id).order("prepared_at", { ascending: false }),
+    supabase.from("delivery_items").select("id, ref, kind, title, detail, owner_id, due_date, likelihood, impact, scope_change, days_impact, cost_impact, change_order, status, closure_note, closed_at, created_at").eq("jrf_id", id).order("status", { ascending: false }).order("ref"),
   ]);
   if (!o) notFound();
   const status = o.status as Status;
@@ -50,6 +54,21 @@ export default async function DeliveryWorkspace({ params, searchParams }: {
   (members ?? []).forEach((mm) => names.set(mm.user_id, who(mm.person as unknown as Person)));
   const activeHai = (hai ?? []).filter((h) => (h.person as unknown as { is_active: boolean } | null)?.is_active);
   const lastLog = log?.[0];
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Qatar" });
+  const dayDiff = (a: string, b: string) => Math.round((new Date(a + "T00:00:00Z").getTime() - new Date(b + "T00:00:00Z").getTime()) / 86400000);
+  const msList = milestones ?? [];
+  const msOpen = msList.filter((x) => !x.actual_date);
+  const worst = msOpen.reduce<number | null>((w, x) => (x.forecast_date ? Math.max(w ?? -Infinity, dayDiff(x.forecast_date, x.baseline_date)) : w), null);
+  const msStatus = !msList.length ? "No milestones yet" : !msOpen.length ? "All milestones achieved"
+    : worst == null ? `${msOpen.length} open` : worst > 0 ? `Forecast ${worst} day${worst === 1 ? "" : "s"} late` : "Forecast on or ahead of baseline";
+  const costStatus = metricsError ? "Metrics unavailable" : !m?.baseline_version ? "Awaiting approved baseline"
+    : !m.status_date ? "Awaiting progress report" : `Reported ${date(m.status_date)}${m.cpi != null ? ` · CPI ${ratio(m.cpi)}` : ""}`;
+  const unpublished = (updates ?? []).filter((x) => !x.published_at);
+  const itemList = items ?? [];
+  const openItems = itemList.filter((x) => x.status === "open");
+  const lateItems = openItems.filter((x) => x.due_date && x.due_date < today);
+  const raidStatus = !itemList.length ? "None raised" : `${openItems.length} open${lateItems.length ? ` · ${lateItems.length} overdue` : ""}`;
+  const memberIds = [...new Set((members ?? []).map((x) => x.user_id))];
   const docList = docs ?? [];
   const inReview = docList.filter((x) => x.review_state === "in_review").length;
   const docOverdue = docList.filter((x) => x.review_overdue).length;
@@ -83,7 +102,81 @@ export default async function DeliveryWorkspace({ params, searchParams }: {
             <span className="muted">Forecast finish</span><span>{date(m?.forecast_finish ?? null) || date(o.eta) || "Not reported"}</span>
             <span className="muted">Workspace opened</span><span>{dayTime(ws.opened_at)}{ws.opener ? ` by ${who(ws.opener as unknown as Person)}` : ""}</span>
           </div>
-          <p className="muted" style={{ margin: 0 }}>Programme, cost and progress, actions and risks, and stage review and handover are added to this workspace in the next build steps.</p>
+          <p className="muted" style={{ margin: 0 }}>Stage review and handover are added to this workspace in the next build step.</p>
+        </Section>
+
+        <Section id="programme" title="Programme and milestones" status={msStatus} open={open === "programme"}>
+          {!msList.length ? <p className="muted" style={{ margin: 0 }}>No milestones yet. The project lead adds them from the approved programme.</p> : (
+            <div className="scroll"><table>
+              <thead><tr><th>Milestone</th><th>Baseline</th><th>Forecast</th><th>Actual</th><th>Variance</th>{canEdit && <th>Update</th>}</tr></thead>
+              <tbody>{msList.map((x) => {
+                const ref = x.actual_date ?? x.forecast_date;
+                const v = ref ? dayDiff(ref, x.baseline_date) : null;
+                return (
+                  <tr key={x.id}>
+                    <td>{x.name}</td><td>{date(x.baseline_date)}</td><td>{date(x.forecast_date) || <span className="muted">Not set</span>}</td>
+                    <td>{date(x.actual_date) || <span className="muted">Open</span>}</td>
+                    <td className={v != null && v > 0 ? "overdue" : undefined}>{v == null ? "" : v === 0 ? "On baseline" : v > 0 ? `${v} days late` : `${-v} days early`}</td>
+                    {canEdit && <td>{!x.actual_date && (
+                      <form action={moveMilestone} className="row" style={{ gap: 6, alignItems: "end" }}>
+                        <input type="hidden" name="id" value={id} /><input type="hidden" name="milestone" value={x.id} />
+                        <label>Forecast<input type="date" name="forecast_date" defaultValue={x.forecast_date ?? ""} /></label>
+                        <label>Actual<input type="date" name="actual_date" max={today} /></label>
+                        <button type="submit" className="back">Save</button>
+                      </form>)}</td>}
+                  </tr>);
+              })}</tbody></table></div>
+          )}
+          {canApprove && (
+            <form action={addMilestone} className="form">
+              <input type="hidden" name="id" value={id} />
+              <div className="grid2">
+                <label>Milestone<input name="name" required maxLength={120} placeholder="e.g. Design freeze, Practical completion" /></label>
+                <label>Baseline date<input type="date" name="baseline_date" required /></label>
+                <label>Forecast date (optional)<input type="date" name="forecast_date" /></label>
+              </div>
+              <div><button type="submit">Add milestone</button></div>
+            </form>
+          )}
+          <p className="muted" style={{ margin: 0 }}>A milestone keeps its baseline date. Forecasts and actuals are updated by the team and logged. Programme milestones stay inside HAI; the shared JRF shows the published forecast finish only.</p>
+        </Section>
+
+        <Section id="cost" title="Cost and progress" status={costStatus} open={open === "cost"}>
+          <div className="kv">
+            <span className="muted">Approved baseline</span><span>{m?.baseline_version ? <>v{m.baseline_version} · BAC {qar(m.bac)} · {date(m.baseline_start)} to {date(m.baseline_finish)}</> : "Awaiting approved baseline"}{m?.pending_version ? ` · v${m.pending_version} awaiting EMO approval` : ""}</span>
+            <span className="muted">Published to JRF</span><span>{m?.status_date ? <>Status date {date(m.status_date)} · SPI {ratio(m.spi) ?? "n/a"} · CPI {ratio(m.cpi) ?? "n/a"} · EAC {m.eac != null ? qar(m.eac) : "n/a"}</> : "Awaiting progress report"}</span>
+          </div>
+          <p className="muted" style={{ margin: 0 }}>Baselines are proposed by HAI and approved by EMO on the <Link href={`/jrf/${id}?open=controls#controls`}>shared JRF</Link>. Progress is prepared here and reaches the shared JRF header only when the project lead publishes it.</p>
+          {Boolean(updates?.length) && (
+            <div className="scroll"><table>
+              <thead><tr><th>Status date</th><th>PV / EV / AC</th><th>Forecast finish</th><th>Prepared</th><th>Published to JRF</th></tr></thead>
+              <tbody>{updates!.map((x) => (
+                <tr key={x.id}>
+                  <td><Link href={`/delivery/${id}/publish/${x.id}`}>{date(x.status_date)}</Link></td>
+                  <td>{qar(x.pv)} / {qar(x.ev)} / {qar(x.ac)}</td><td>{date(x.forecast_finish)}</td>
+                  <td>{who(x.preparer as unknown as Person)}<div className="muted">{dayTime(x.prepared_at)}</div></td>
+                  <td>{x.published_at ? <>{who(x.publisher as unknown as Person)}<div className="muted">{dayTime(x.published_at)}</div></>
+                    : <Link href={`/delivery/${id}/publish/${x.id}`}>{canApprove ? "Preview and publish" : "Not published"}</Link>}</td>
+                </tr>))}</tbody></table></div>
+          )}
+          {unpublished.length > 0 && !canApprove && <p className="muted" style={{ margin: 0 }}>{unpublished.length} update{unpublished.length === 1 ? "" : "s"} waiting for the project lead to publish.</p>}
+          {canEdit && (
+            <details><summary>Prepare a progress update</summary>
+              <form action={prepareUpdate} className="form" style={{ marginTop: 10 }}>
+                <input type="hidden" name="id" value={id} />
+                <div className="grid2">
+                  <label>Status date<input name="status_date" type="date" required defaultValue={today} max={today} /></label>
+                  <label>PV, planned value to date (QAR)<input name="pv" inputMode="decimal" required /></label>
+                  <label>EV, earned value to date (QAR)<input name="ev" inputMode="decimal" required /></label>
+                  <label>AC, actual accrued cost to date (QAR)<input name="ac" inputMode="decimal" required /></label>
+                  <label>ETC, HAI forecast cost to finish (QAR, optional)<input name="etc_bottom_up" inputMode="decimal" placeholder="Empty: EAC uses BAC / CPI" /></label>
+                  <label>Forecast finish (programme)<input name="forecast_finish" type="date" /></label>
+                </div>
+                <label>Evidence<textarea name="evidence" required rows={2} maxLength={2000} placeholder="e.g. Programme update rev 4, IPC 03 certified, cost report Nov" /></label>
+                <div><button type="submit">Save and preview</button></div>
+              </form>
+            </details>
+          )}
         </Section>
 
         <Section id="documents" title="Document Control" status={docStatus} open={open === "documents"}>
@@ -113,6 +206,54 @@ export default async function DeliveryWorkspace({ params, searchParams }: {
               <div><button type="submit">Register document</button></div>
             </form>
           )}
+        </Section>
+
+        <Section id="raid" title="Actions, risks and issues" status={raidStatus} open={open === "raid"}>
+          {!itemList.length ? <p className="muted" style={{ margin: 0 }}>Nothing raised yet.</p> : (
+            <div className="scroll"><table>
+              <thead><tr><th>Ref</th><th>Entry</th><th>Owner</th><th>Due</th><th>Effect</th><th>Status</th></tr></thead>
+              <tbody>{itemList.map((x) => {
+                const late = x.status === "open" && x.due_date && x.due_date < today;
+                const effect = x.kind === "risk" && x.likelihood && x.impact ? `L${x.likelihood} × I${x.impact} = ${x.likelihood * x.impact}`
+                  : x.kind === "change" ? [x.scope_change ? "Scope" : "", x.days_impact != null ? `${x.days_impact > 0 ? "+" : ""}${x.days_impact} days` : "", x.cost_impact != null ? qar(x.cost_impact) : "", x.change_order].filter(Boolean).join(" · ") : "";
+                return (
+                  <tr key={x.id} className={x.status === "closed" ? "muted" : undefined}>
+                    <td>{x.ref}<div className="muted">{ITEM_KIND[x.kind]}</div></td>
+                    <td>{x.title}{x.detail && <div className="muted" style={{ whiteSpace: "pre-wrap" }}>{x.detail}</div>}</td>
+                    <td>{x.owner_id ? names.get(x.owner_id) : <span className="muted">Not assigned</span>}</td>
+                    <td className={late ? "overdue" : undefined}>{date(x.due_date)}{late ? <div>Overdue</div> : null}</td>
+                    <td>{effect}</td>
+                    <td>{x.status === "closed" ? <>Closed {dayTime(x.closed_at)}<div>{x.closure_note}</div></> : canEdit ? (
+                      <form action={closeItem} className="row" style={{ gap: 6, alignItems: "end" }}>
+                        <input type="hidden" name="id" value={id} /><input type="hidden" name="item" value={x.id} />
+                        <input name="closure_note" required maxLength={2000} placeholder="Closure note" aria-label={`Closure note for ${x.ref}`} />
+                        <button type="submit" className="back">Close</button>
+                      </form>) : "Open"}</td>
+                  </tr>);
+              })}</tbody></table></div>
+          )}
+          {canEdit && (
+            <details><summary>Raise an action, risk, issue or change</summary>
+              <form action={raiseItem} className="form" style={{ marginTop: 10 }}>
+                <input type="hidden" name="id" value={id} />
+                <div className="grid2">
+                  <label>Type<select name="kind" required>{Object.entries(ITEM_KIND).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+                  <label>Title<input name="title" required maxLength={200} /></label>
+                  <label>Owner<select name="owner_id" defaultValue=""><option value="">Not assigned</option>{memberIds.map((uid) => <option key={uid} value={uid}>{names.get(uid)}</option>)}</select></label>
+                  <label>Due date<input type="date" name="due_date" /></label>
+                  <label>Risk likelihood 1 to 5<input name="likelihood" type="number" min={1} max={5} /></label>
+                  <label>Risk impact 1 to 5<input name="impact" type="number" min={1} max={5} /></label>
+                  <label>Change: programme effect (days)<input name="days_impact" type="number" /></label>
+                  <label>Change: cost effect (QAR)<input name="cost_impact" inputMode="decimal" /></label>
+                  <label>Change: change order reference<input name="change_order" maxLength={40} placeholder="e.g. CO-003" /></label>
+                  <label className="row" style={{ alignItems: "center", gap: 8 }}><input type="checkbox" name="scope_change" style={{ width: "auto" }} /> Change affects scope</label>
+                </div>
+                <label>Detail<textarea name="detail" rows={2} maxLength={4000} /></label>
+                <div><button type="submit">Add to register</button></div>
+              </form>
+            </details>
+          )}
+          <p className="muted" style={{ margin: 0 }}>Entries are never deleted; they are closed with a note. Changes record their effect on scope, programme and cost; the formal change order itself is approved on the shared JRF.</p>
         </Section>
 
         <Section id="team" title="Team and permissions" status={`${members?.length ?? 0} member${members?.length === 1 ? "" : "s"}`} open={open === "team"}>

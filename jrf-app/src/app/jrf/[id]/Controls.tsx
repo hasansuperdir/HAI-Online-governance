@@ -18,7 +18,7 @@ export default function Controls({ id, baselines, reports, canEnter, canEnterRep
       <p className="muted" style={{ margin: 0 }}>Cost and programme baseline approved by EMO, then dated progress reports from HAI. Records are never edited: a change is a new baseline version or a newer report. Visible to HAI, EMO, Finance and the department head.</p>
 
       <h3>Baselines</h3>
-      {!baselines.length ? <p className="muted">No baseline yet. Until one is approved, the header shows the requested estimate and "Baseline pending".</p> : (
+      {!baselines.length ? <p className="muted">No baseline yet. Until one is approved, the header shows the requested estimate and "Awaiting approved baseline".</p> : (
         <div className="scroll"><table>
           <thead><tr><th>Version</th><th>BAC</th><th>Start to finish</th><th>Reason</th><th>Entered</th><th>Approved</th></tr></thead>
           <tbody>{baselines.map((b) => (

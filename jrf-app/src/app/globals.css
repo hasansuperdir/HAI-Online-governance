@@ -131,3 +131,7 @@ button:disabled { opacity: .6; cursor: progress; }
 .steps .step-done .stage-badge, .steps .step-now .stage-badge { border-color: var(--accent); color: var(--ink); }
 .steps .step-end .dot { background: var(--danger); border-color: var(--danger); color: #fff; }
 .sp-stop { color: var(--danger); }
+
+/* Publish preview: the header shown in place, not stuck to the top. */
+.preview-frame { border: 1px dashed var(--line, #ccc); border-radius: 10px; margin-bottom: 16px; overflow: hidden; }
+.preview-frame .jrf-sticky { position: static; margin: 0; }
