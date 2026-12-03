@@ -101,4 +101,4 @@ export const EMO_ACTIONS = (status: Status): Action[] =>
           { key: "cancel", label: "Cancel", needsReason: true, tone: "stop" },
         ];
 
-export const PRIORITY_LABEL = { normal: "Normal", urgent: "Urgent", legal: "Legal obligation" } as const;
+export const PRIORITY_LABEL = { normal: "Normal", urgent: "Urgent", legal: "Legal obligation", authority: "Authority obligation" } as const;

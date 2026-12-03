@@ -38,7 +38,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .form { display: grid; gap: 14px; }
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .pill { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--line); }
-.prio-urgent, .prio-legal { color: var(--danger); border-color: var(--danger); font-weight: 700; }
+.prio-urgent, .prio-legal, .prio-authority { color: var(--danger); border-color: var(--danger); font-weight: 700; }
 .overdue { color: var(--danger); font-weight: 700; }
 .manual { color: var(--manual); font-weight: 600; }
 .error { color: var(--danger); font-weight: 600; }

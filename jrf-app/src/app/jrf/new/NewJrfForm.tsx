@@ -6,6 +6,7 @@ import { uploadFiles, MAX_MB } from "@/components/Uploader";
 export default function NewJrfForm({ departmentId, userId }: { departmentId: string | null; userId: string }) {
   const [error, setError] = useState(departmentId ? "" : "Your account has no department yet. Ask the HAI admin to assign one.");
   const [busy, setBusy] = useState(false);
+  const [priority, setPriority] = useState("normal");
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -13,7 +14,10 @@ export default function NewJrfForm({ departmentId, userId }: { departmentId: str
     const f = new FormData(e.currentTarget);
     const priority = String(f.get("priority") || "normal");
     const reason = String(f.get("priority_reason") || "").trim();
-    if (priority !== "normal" && !reason) return setError("Write why it is urgent or a legal obligation.");
+    if (priority !== "normal" && !reason) return setError("Write the reason for this priority.");
+    const files = (f.getAll("files") as File[]).filter((x) => x.size > 0);
+    if (priority === "authority" && !files.length)
+      return setError("Authority obligation: attach the proof (regulation, memorandum, authority letter or email).");
     setBusy(true);
     setError("");
     const supabase = supabaseBrowser();
@@ -26,7 +30,6 @@ export default function NewJrfForm({ departmentId, userId }: { departmentId: str
       department_id: departmentId,
     }).select("id").single();
     if (error || !data) { setBusy(false); return setError(error?.message ?? "Could not save"); }
-    const files = (f.getAll("files") as File[]).filter((x) => x.size > 0);
     const upErr = files.length ? await uploadFiles(data.id, files) : null;
     window.location.assign(`/jrf/${data.id}` + (upErr ? "?error=" + encodeURIComponent("Request saved, but a file failed: " + upErr) : ""));
   }
@@ -38,15 +41,17 @@ export default function NewJrfForm({ departmentId, userId }: { departmentId: str
       <label>What is needed and why<textarea name="description" required /></label>
       <div className="grid2">
         <label>Priority
-          <select name="priority" defaultValue="normal">
+          <select name="priority" value={priority} onChange={(e) => setPriority(e.target.value)}>
             <option value="normal">Normal</option>
             <option value="urgent">Urgent</option>
             <option value="legal">Legal obligation</option>
+            <option value="authority">Authority obligation</option>
           </select>
         </label>
-        <label>Reason for urgency or legal obligation<input name="priority_reason" placeholder="Required unless Normal" /></label>
+        <label>Reason for the priority<input name="priority_reason" placeholder={priority === "authority" ? "Which authority, which requirement, deadline" : "Required unless Normal"} /></label>
       </div>
-      <label>Supporting documents (photos, drawings, letters; up to {MAX_MB} MB each)<input name="files" type="file" multiple /></label>
+      <label>{priority === "authority" ? <strong>Proof of the authority requirement (required): regulation, memorandum, letter or email</strong> : "Supporting documents (photos, drawings, letters)"} <span className="muted">up to {MAX_MB} MB each</span>
+        <input name="files" type="file" multiple required={priority === "authority"} /></label>
       {error && <p className="error">{error}</p>}
       <div className="row"><button type="submit" disabled={busy || !departmentId}>{busy ? "Saving" : "Save as draft"}</button><span className="muted">You submit it from the next page.</span></div>
     </form>
