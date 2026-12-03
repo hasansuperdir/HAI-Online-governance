@@ -26,7 +26,7 @@ const days = (d: number) => `${d > 0 ? "+" : d < 0 ? "−" : "±"}${Math.abs(d)}
 export default function StickyHeader(p: {
   jrfNo: string; projectCode: string | null; title: string; statusLabel: string; stage: number | null; stageNote: string;
   waitingFor: string; dueAt: string | null; overdue: boolean; closed: boolean; hasAction: boolean; returned: boolean; suspended: boolean;
-  m: Metrics | null; metricsError: boolean; eta: string | null; etaManual: boolean;
+  closedCovered?: boolean; m: Metrics | null; metricsError: boolean; eta: string | null; etaManual: boolean;
 }) {
   const m = p.m;
   const base = m?.baseline_version != null;
@@ -36,7 +36,8 @@ export default function StickyHeader(p: {
 
   let state = "";
   if (m?.can_see) {
-    if (reported) state = `Metrics as of ${date(m.status_date)}${m.report_version != null ? ` against baseline v${m.report_version}` : ""}${m.stale ? " (stale, over 35 days old)" : ""}${m.eac_method ? ` · EAC method: ${m.eac_method}` : ""}`;
+    if (p.closedCovered) state = "No delivery: the work is covered by an existing LPO / contract";
+    else if (reported) state = `Metrics as of ${date(m.status_date)}${m.report_version != null ? ` against baseline v${m.report_version}` : ""}${m.stale ? " (stale, over 35 days old)" : ""}${m.eac_method ? ` · EAC method: ${m.eac_method}` : ""}`;
     else if (base) state = `Baseline v${m.baseline_version} approved · No progress report yet${m.pending_version ? ` · v${m.pending_version} awaiting EMO approval` : ""}`;
     else if (m.pending_version) state = `Awaiting EMO baseline approval (v${m.pending_version})`;
     else state = "Baseline pending";
@@ -52,14 +53,21 @@ export default function StickyHeader(p: {
         {p.hasAction && <a className="btn hs-go" href="#action">Go to your action</a>}
       </div>
       <div className="hs-row hs-meta">
-        {p.stage != null && <span><strong>{stageName(p.stage)}</strong>{p.stageNote ? ` · ${p.stageNote}` : ""}</span>}
+        {p.closedCovered ? <span><strong>Closed at Stage 2 · HAI feasibility</strong></span>
+          : p.stage != null && <span><strong>{stageName(p.stage)}</strong>{p.stageNote ? ` · ${p.stageNote}` : ""}</span>}
         <span>{p.closed ? "Closed" : `With ${p.waitingFor}`}</span>
         {!p.closed && p.dueAt && <span className={p.overdue ? "overdue" : ""}>{p.overdue ? "Overdue: was due " : "Response due "}{dayTime(p.dueAt)}</span>}
         {p.metricsError ? <span className="overdue">Metrics unavailable. <a href="">Retry</a></span>
           : m && !m.can_see ? <span className="muted">Cost figures are visible to HAI, EMO, Finance and the department head.</span>
           : state && <span className={m?.stale ? "overdue" : "muted"}>{state}</span>}
       </div>
-      {!p.metricsError && m?.can_see && !base && (
+      {!p.metricsError && m?.can_see && p.closedCovered && (
+        <div className="tiles">
+          <Tile label="Requested estimate" value={qarShort(m.requested)} why="Not entered" sub="Original request, not committed" />
+          <Tile label="EAC" value={null} why="Covered by existing LPO" sub="No new cost committed" />
+        </div>
+      )}
+      {!p.metricsError && m?.can_see && !base && !p.closedCovered && (
         <div className="tiles">
           <Tile label="Requested estimate" value={qarShort(m.requested)} why="Not entered" sub="From the request, not a baseline" />
           <Tile label="Target date" value={m.target_date ? date(m.target_date) : null} why="Not entered" sub="From the Job Request Form" />

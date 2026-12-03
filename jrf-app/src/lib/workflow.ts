@@ -26,7 +26,7 @@ export const STATUS_LABEL: Record<Status, string> = {
   rejected: "Rejected",
   withdrawn: "Withdrawn",
   not_feasible: "Not feasible (closed, old rule)",
-  closed_covered: "Closed: covered by LPO / contract",
+  closed_covered: "Closed under existing LPO / contract",
   suspended: "Suspended by EMO",
   cancelled: "Cancelled by EMO",
 };

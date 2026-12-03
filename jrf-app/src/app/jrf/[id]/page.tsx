@@ -96,8 +96,10 @@ export default async function JrfPage({ params, searchParams }: {
   const lastEvent = events?.length ? events[events.length - 1] : null;
   const financeReturned = status === "emo_review" && lastEvent?.from_status === "finance_review";
   const stage = o.current_riba_stage as number | null;
-  const note = stageNote(stage, status, financeReturned);
   const sEvents = (stageEvents ?? []) as unknown as StageEvent[];
+  const s7 = sEvents.filter((e) => e.stage === 7).at(-1);
+  const s8 = sEvents.find((e) => e.stage === 8 && e.kind === "completed") ?? sEvents.filter((e) => e.stage === 8).at(-1);
+  const note = stageNote(stage, status, financeReturned, s8?.kind ?? null);
   const isHead = headOf === true;
   const hasAction = mine.length > 0 || emo.length > 0;
   const actionOpen = Boolean(act) || open === "action";
@@ -106,7 +108,7 @@ export default async function JrfPage({ params, searchParams }: {
   const errElsewhere = error && !["action", "request", "form", "identity", "controls", "lifecycle", "operation", "endoflife"].includes(openId ?? "");
   const canRecordDelivery = isHai && ["active", "emo_decision"].includes(status);
   const canRecordOwner = (isHai || isHead) && status === "completed";
-  const missing = [3, 4, 5].filter((n) => !sEvents.some((e) => e.stage === n));
+  const missing = [3, 4, 5].filter((n) => !sEvents.some((e) => e.stage === n && (e.kind === "completed" || e.kind === "skipped")));
   const ownerOwner = o.department_name ? `${o.department_name} department` : "";
   const openCos = (cos ?? []).filter((c) => !["emo_approved", "emo_rejected", "withdrawn"].includes(c.status)).length;
   const lastAt = lastEvent?.created_at ?? null;
@@ -115,15 +117,14 @@ export default async function JrfPage({ params, searchParams }: {
     ? `Baseline v${m.baseline_version} approved · ${reportCount ? `Last report ${date((reports ?? [])[0]?.status_date)}` : "Report due"}`
     : m.pending_version ? "Awaiting EMO baseline approval" : "Baseline pending";
   const jrfStatus = headEditing ? "Your input needed" : j?.head_signed_at ? `Signed · ${status === "emo_review" ? "Awaiting EMO" : STATUS_LABEL[status]}` : formStarted ? "Being prepared" : "Not started";
-  const s7 = sEvents.filter((e) => e.stage === 7).at(-1);
-  const s8 = sEvents.filter((e) => e.stage === 8).at(-1);
+
   return (
     <>
       <p className="crumbs"><Link href="/">My work</Link> / {o.jrf_no}</p>
       <StickyHeader jrfNo={o.jrf_no} projectCode={o.project_code} title={o.project_name ?? o.title} statusLabel={STATUS_LABEL[status]}
         stage={stage} stageNote={note} waitingFor={holderName || "nobody"} dueAt={o.due_at} overdue={overdue} closed={closed}
         hasAction={hasAction} returned={status === "returned_to_originator" || status === "returned_to_head" || financeReturned}
-        suspended={status === "suspended"} m={m} metricsError={Boolean(metricsError)} eta={o.eta} etaManual={Boolean(o.eta_is_manual)} />
+        suspended={status === "suspended"} closedCovered={status === "closed_covered"} m={m} metricsError={Boolean(metricsError)} eta={o.eta} etaManual={Boolean(o.eta_is_manual)} />
       <SectionNav openId={openId} />
       <div className="jrf-layout">
         <div className="jrf-main">
@@ -224,7 +225,7 @@ export default async function JrfPage({ params, searchParams }: {
           <Section id="lifecycle" title="RIBA and handover" status={stage != null ? `Stage ${stage}${note ? ` · ${note}` : ""}` : ""} open={openId === "lifecycle"}>
             {errIn("lifecycle")}
             <StageList current={stage} events={sEvents} />
-            {status === "active" && missing.length > 0 && <p className="muted" style={{ margin: 0 }}>Before handover, HAI records stage {missing.join(", ")} as entered, completed or skipped with a reason.</p>}
+            {status === "active" && missing.length > 0 && <p className="muted" style={{ margin: 0 }}>Before handover, HAI marks stage {missing.join(", ")} as completed, or skipped with a reason. Entered alone is not enough.</p>}
             {status === "handover_review" && <p style={{ margin: 0 }}>The department head checks the handover against the signed scope. The request is completed only when the head accepts. If returned, it stays open at Stage 6.</p>}
             <StageEvents events={sEvents.filter((e) => e.stage <= 6)} />
             {canRecordDelivery && (
@@ -235,17 +236,19 @@ export default async function JrfPage({ params, searchParams }: {
           </Section>
 
           {status === "completed" && <>
-            <Section id="operation" title="Owner operation" status={s7 ? `Stage 7 · ${o.department_name ?? "Owner"}` : "Stage 7 · Not recorded"} open={openId === "operation"}>
+            <Section id="operation" title="Owner operation" status={s7 ? `Stage 7 · ${s7.kind === "skipped" ? "Skipped, exception recorded" : s7.kind === "completed" ? "Owner use ended" : "In use by owner"}` : "Stage 7 · Not recorded"} open={openId === "operation"}>
               {errIn("operation")}
               <p className="muted" style={{ margin: 0 }}>The request stays completed. Record when the owner took the asset into use.</p>
               <StageEvents events={sEvents.filter((e) => e.stage === 7)} />
-              {canRecordOwner && <StageForm id={id} stages={[7]} section="operation" kinds={["entered", "completed"]} defaultOwner={ownerOwner} />}
+              {canRecordOwner && <StageForm id={id} stages={[7]} section="operation" kinds={["entered", "completed", "skipped"]} defaultOwner={ownerOwner} />}
             </Section>
-            <Section id="endoflife" title="End of life" status={s8 ? `Stage 8 · ${s8.disposition || "Recorded"}` : "Stage 8 · Pending"} open={openId === "endoflife"}>
+            <Section id="endoflife" title="End of life" status={s8 ? `Stage 8 · ${s8.kind === "completed" ? "Disposal completed" : "Disposal initiated"}` : "Stage 8 · Pending"} open={openId === "endoflife"}>
               {errIn("endoflife")}
               <p className="muted" style={{ margin: 0 }}>Disposal or retirement, with owner, date, disposition and evidence. HAI extension to the RIBA stages.</p>
               <StageEvents events={sEvents.filter((e) => e.stage === 8)} />
-              {canRecordOwner && <StageForm id={id} stages={[8]} section="endoflife" kinds={["entered", "completed"]} defaultOwner={ownerOwner} endOfLife />}
+              {canRecordOwner && (s7
+                ? s8?.kind !== "completed" && <StageForm id={id} stages={[8]} section="endoflife" kinds={s8 ? ["completed"] : ["entered", "completed"]} defaultOwner={ownerOwner} endOfLife />
+                : <p className="muted" style={{ margin: 0 }}>Record Stage 7 owner use first, or skip it with a documented reason.</p>)}
             </Section>
           </>}
 
@@ -292,7 +295,9 @@ export default async function JrfPage({ params, searchParams }: {
         <StatusPanel jrfNo={o.jrf_no} status={status} statusLabel={STATUS_LABEL[status]} waitingFor={waitingText}
           respondBy={closed ? "" : dayTime(o.due_at)} overdue={overdue}
           priorityLegal={o.priority === "legal"} unbudgeted={j?.budget_mode === "unbudgeted"}
-          beforeSuspend={(j?.status_before_suspend ?? null) as Status | null} closed={closed} hasAction={false} />
+          beforeSuspend={(j?.status_before_suspend ?? null) as Status | null} closed={closed} hasAction={false}
+          events={(events ?? []).map((e) => ({ action: e.action, from_status: e.from_status, to_status: e.to_status }))}
+          stage7={Boolean(s7)} stage8={s8?.kind ?? null} />
       </div>
     </>
   );

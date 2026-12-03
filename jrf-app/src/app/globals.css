@@ -126,3 +126,8 @@ button:disabled { opacity: .6; cursor: progress; }
 .stage-list .done .stage-no { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .stage-list .now .stage-no { border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent); }
 .stage-list .todo { color: var(--muted); }
+.steps .step-text { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.stage-badge { flex: none; font-size: 11.5px; font-weight: 600; white-space: nowrap; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.steps .step-done .stage-badge, .steps .step-now .stage-badge { border-color: var(--accent); color: var(--ink); }
+.steps .step-end .dot { background: var(--danger); border-color: var(--danger); color: #fff; }
+.sp-stop { color: var(--danger); }

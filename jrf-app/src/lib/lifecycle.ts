@@ -16,14 +16,16 @@ export const STAGES: { n: number; name: string; hai: string }[] = [
 export const stageName = (n: number | null | undefined) => (n == null ? "" : `Stage ${n} · ${STAGES[n]?.name ?? ""}`);
 
 // A short phrase beside the stage number, for the header and the section summary.
-export function stageNote(stage: number | null, status: Status, financeReturned = false): string {
+export function stageNote(stage: number | null, status: Status, financeReturned = false, stage8: string | null = null): string {
   if (stage == null) return "";
   if (status === "emo_review" && financeReturned) return "Returned to EMO by Finance";
   if (status === "finance_review") return "Awaiting Finance approval";
   if (status === "suspended") return "Suspended by EMO";
   if (status === "cancelled") return "Cancelled";
   if (status === "completed" && stage === 6) return "Completed, accepted by owner";
-  if (status === "completed") return stage === 8 ? "End of life recorded" : "In use by owner";
+  if (status === "completed" && stage === 8) return stage8 === "completed" ? "Disposal completed" : "Disposal initiated";
+  if (status === "completed") return "In use by owner";
+  if (status === "closed_covered") return "Closed under existing LPO / contract";
   if (status === "handover_review") return "Owner checking against signed scope";
   if (stage === 6 && (status === "active" || status === "emo_decision")) return "Returned by owner, HAI closing out";
   if (status === "emo_review") return "With EMO";
