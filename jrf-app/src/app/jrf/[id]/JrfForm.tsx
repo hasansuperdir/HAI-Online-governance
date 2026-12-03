@@ -50,7 +50,7 @@ export default function JrfForm({ id, j, codes }: { id: string; j: JrfFields; co
         {mode === "budgeted" && (
           <div className="grid2">
             <label>Budget code
-              <select name="budget_code_id" defaultValue={j.budget_code_id ?? ""} required>
+              <select name="budget_code_id" defaultValue={j.budget_code_id ?? ""}>
                 <option value="">{codes.length ? "Choose" : "No budget codes yet: ask Finance"}</option>
                 {codes.map((c) => (
                   <option key={c.id} value={c.id}>
