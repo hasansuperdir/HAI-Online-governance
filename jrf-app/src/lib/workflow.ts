@@ -76,7 +76,7 @@ export const ACTIONS: Partial<Record<Status, Action[]>> = {
   ],
   finance_review: [
     { key: "approve", label: "Approve funding", needsReason: false, tone: "go" },
-    { key: "return", label: "Return to department head", needsReason: true, tone: "back" },
+    { key: "return", label: "Reject: return to EMO", needsReason: true, tone: "back" },
   ],
   hai_review: [
     { key: "accept", label: "Feasible: start project", needsReason: false, tone: "go" },
