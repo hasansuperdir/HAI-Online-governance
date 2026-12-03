@@ -137,7 +137,7 @@ returns table (
              and version > coalesce((select version from lb), 0)),
   r as (select * from progress_reports where jrf_id = p_jrf order by status_date desc, entered_at desc limit 1),
   rb as (select b.* from project_baselines b join r on r.baseline_id = b.id),
-  fin as (select (max(created_at) at time zone 'Asia/Qatar')::date d from jrf_events e, j
+  fin as (select (max(e.created_at) at time zone 'Asia/Qatar')::date d from jrf_events e, j
            where e.jrf_id = p_jrf and e.to_status = 'completed' and j.status = 'completed'),
   m as (
     select coalesce(rb.version, lb.version) version, coalesce(rb.bac, lb.bac) bac, lb.baseline_start, lb.baseline_finish,
