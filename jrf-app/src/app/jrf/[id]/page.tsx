@@ -1,0 +1,87 @@
+import { notFound } from "next/navigation";
+import { supabaseServer } from "@/lib/supabase/server";
+import { transition } from "@/app/actions";
+import { ACTIONS, CLOSED, EMO_ACTIONS, HOLDER_LABEL, PRIORITY_LABEL, STATUS_LABEL, type Action, type Holder, type Status } from "@/lib/workflow";
+
+const fmt = (d: string | null) => (d ? new Date(d).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Qatar" }) : "");
+const day = (d: string | null) => (d ? new Date(d).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "");
+
+function ActionForm({ id, actions }: { id: string; actions: Action[] }) {
+  return (
+    <form className="form" action={transition}>
+      <input type="hidden" name="id" value={id} />
+      <label>Comment or reason<textarea id="comment" name="comment" placeholder="Required when returning, rejecting, suspending or cancelling" /></label>
+      <div className="row">
+        {actions.map((a) => (
+          <button key={a.key} className={a.tone === "go" ? "" : a.tone} type="submit" name="action" value={a.key}>{a.label}</button>
+        ))}
+      </div>
+    </form>
+  );
+}
+
+export default async function JrfPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string }> }) {
+  const { id } = await params;
+  const { error } = await searchParams;
+  const supabase = await supabaseServer();
+  const { data: { user } } = await supabase.auth.getUser();
+  const { data: o } = await supabase.from("jrf_overview").select("*").eq("id", id).maybeSingle();
+  if (!o) notFound();
+  const [{ data: j }, { data: events }, { data: cos }, { data: roles }, { data: holderCheck }] = await Promise.all([
+    supabase.from("jrfs").select("description, priority_reason, originator:profiles!jrfs_originator_id_fkey(full_name, email)").eq("id", id).single(),
+    supabase.from("jrf_events").select("id, action, from_status, to_status, comment, created_at, actor:profiles!jrf_events_actor_id_fkey(full_name, email)").eq("jrf_id", id).order("id"),
+    supabase.from("change_orders").select("co_no, description, status, determined_amount, determined_days").eq("jrf_id", id).order("created_at"),
+    supabase.from("user_roles").select("role").eq("user_id", user!.id),
+    supabase.from("my_tasks").select("id").eq("jrf_id", id),
+  ]);
+  const status = o.status as Status;
+  const iHold = Boolean(holderCheck?.length);
+  const isEmo = Boolean(roles?.some((r) => r.role === "emo"));
+  const mine = iHold ? ACTIONS[status] ?? [] : [];
+  const emo = isEmo ? EMO_ACTIONS(status) : [];
+  const originator = j?.originator as unknown as { full_name: string; email: string } | null;
+
+  return (
+    <>
+      <div>
+        <p className="muted" style={{ margin: 0 }}>{o.jrf_no}{o.project_code ? ` is now project ${o.project_code}` : ""}</p>
+        <h1>{o.project_name ?? o.title}</h1>
+      </div>
+      {error && <p className="card error">{error}</p>}
+      <section className="card kv">
+        <span className="muted">Status</span><span><strong>{STATUS_LABEL[status]}</strong></span>
+        <span className="muted">Waiting for</span><span>{o.holder ? `${HOLDER_LABEL[o.holder as Exclude<Holder, null>]}: ${o.waiting_for ?? ""}` : "Nobody (closed)"}</span>
+        <span className="muted">Respond by</span><span className={o.due_at && new Date(o.due_at) < new Date() ? "overdue" : ""}>{CLOSED.includes(status) ? "" : day(o.due_at)}</span>
+        <span className="muted">Priority</span><span><span className={`pill prio-${o.priority}`}>{PRIORITY_LABEL[o.priority as keyof typeof PRIORITY_LABEL]}</span> {j?.priority_reason}</span>
+        <span className="muted">Department</span><span>{o.department_name}</span>
+        <span className="muted">Originator</span><span>{originator?.full_name || originator?.email}</span>
+        <span className="muted">RIBA stage</span><span>{o.current_riba_stage ?? "Not started"}</span>
+        <span className="muted">Estimated finish</span><span className={o.eta_is_manual ? "manual" : ""}>{day(o.eta) || "Not planned yet"}{o.eta_is_manual ? " (set by HAI)" : ""}</span>
+      </section>
+      <section className="card"><h2>Request</h2><p style={{ whiteSpace: "pre-wrap" }}>{j?.description}</p></section>
+
+      {mine.length > 0 && (<section className="card"><h2>Your action</h2><ActionForm id={id} actions={mine} /></section>)}
+      {emo.length > 0 && (<section className="card"><h2>EMO powers</h2><ActionForm id={id} actions={emo} /></section>)}
+
+      {Boolean(cos?.length) && (
+        <section className="card"><h2>Change orders</h2><div className="scroll"><table>
+          <thead><tr><th>No</th><th>Description</th><th>Status</th><th>Determined</th></tr></thead>
+          <tbody>{cos!.map((c) => (<tr key={c.co_no}><td>{c.co_no}</td><td>{c.description}</td><td>{c.status.replace("_", " ")}</td>
+            <td>{c.determined_amount != null ? `QAR ${Number(c.determined_amount).toLocaleString("en-GB")}` : ""}{c.determined_days != null ? `, ${c.determined_days} days` : ""}</td></tr>))}</tbody>
+        </table></div></section>
+      )}
+
+      <section className="card"><h2>History</h2>
+        <ol className="timeline">{events?.map((e) => {
+          const actor = e.actor as unknown as { full_name: string; email: string } | null;
+          return (
+            <li key={e.id}><strong>{actor?.full_name || actor?.email}</strong> <span className="muted">{fmt(e.created_at)}</span>
+              <div>{e.action.replace("_", " ")}{e.to_status ? `: ${STATUS_LABEL[e.to_status as Status]}` : ""}</div>
+              {e.comment && <div className="muted" style={{ whiteSpace: "pre-wrap" }}>{e.comment}</div>}
+            </li>);
+        })}</ol>
+        {!events?.length && <p className="muted">Not submitted yet.</p>}
+      </section>
+    </>
+  );
+}
