@@ -38,7 +38,7 @@ export default async function JrfPage({ params, searchParams }: { params: Promis
     supabase.from("jrf_events").select("id, action, from_status, to_status, comment, created_at, actor:profiles!jrf_events_actor_id_fkey(full_name, email)").eq("jrf_id", id).order("id"),
     supabase.from("change_orders").select("co_no, description, status, determined_amount, determined_days").eq("jrf_id", id).order("created_at"),
     supabase.from("user_roles").select("role").eq("user_id", user!.id),
-    supabase.from("my_tasks").select("id").eq("jrf_id", id),
+    supabase.rpc("i_hold", { p_jrf: id }),
   ]);
   const { data: files } = await supabase.from("jrf_attachments")
     .select("id, path, file_name, size_bytes, status_at_upload, uploaded_at, uploader:profiles!jrf_attachments_uploaded_by_fkey(full_name, email)")
@@ -49,12 +49,13 @@ export default async function JrfPage({ params, searchParams }: { params: Promis
     : [];
   const linkFor = (path: string) => signed.find((s) => s.path === path)?.signedUrl;
   const status = o.status as Status;
-  const iHold = Boolean(holderCheck?.length);
+  const iHold = holderCheck === true;
   const isEmo = Boolean(roles?.some((r) => r.role === "emo"));
   const toLegal = o.priority === "legal" && (status === "head_preparing" || status === "returned_to_head");
   const mine = (iHold ? ACTIONS[status] ?? [] : []).map((a) =>
     toLegal && (a.key === "submit" || a.key === "resubmit") ? { ...a, label: a.label.replace(/to EMO$/, "to Legal for verification") } : a);
-  const emo = isEmo ? EMO_ACTIONS(status) : [];
+  const submitted = !["draft", "returned_to_originator"].includes(status);
+  const emo = isEmo && submitted ? EMO_ACTIONS(status) : [];
   const originator = j?.originator as unknown as { full_name: string; email: string } | null;
   const signer = j?.signer as unknown as { full_name: string; email: string } | null;
   const bcode = j?.budget_code as unknown as { code: string; description: string; gl_account: string } | null;
@@ -75,7 +76,7 @@ export default async function JrfPage({ params, searchParams }: { params: Promis
       {ok && <p className="card">{ok}</p>}
       <section className="card kv">
         <span className="muted">Status</span><span><strong>{STATUS_LABEL[status]}</strong></span>
-        <span className="muted">Waiting for</span><span>{o.holder ? `${HOLDER_LABEL[o.holder as Exclude<Holder, null>]}: ${o.waiting_for ?? ""}` : "Nobody (closed)"}</span>
+        <span className="muted">Waiting for</span><span>{o.holder ? `${HOLDER_LABEL[o.holder as Exclude<Holder, null>]}${o.waiting_for ? `: ${o.waiting_for}` : status === "draft" ? ": submit the request to the department head" : ""}` : "Nobody (closed)"}</span>
         <span className="muted">Respond by</span><span className={o.due_at && new Date(o.due_at) < new Date() ? "overdue" : ""}>{CLOSED.includes(status) ? "" : day(o.due_at)}</span>
         <span className="muted">Priority</span><span><span className={`pill prio-${o.priority}`}>{PRIORITY_LABEL[o.priority as keyof typeof PRIORITY_LABEL]}</span> {j?.priority_reason}</span>
         <span className="muted">Department</span><span>{o.department_name}</span>

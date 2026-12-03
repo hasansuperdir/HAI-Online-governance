@@ -7,6 +7,7 @@ export default function NewJrfForm({ departmentId, userId }: { departmentId: str
   const [error, setError] = useState(departmentId ? "" : "Your account has no department yet. Ask the HAI admin to assign one.");
   const [busy, setBusy] = useState(false);
   const [priority, setPriority] = useState("normal");
+  const [desc, setDesc] = useState("");
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -38,7 +39,9 @@ export default function NewJrfForm({ departmentId, userId }: { departmentId: str
     <form className="card form" onSubmit={onSubmit}>
       <p className="muted">Describe what is needed. Your department head evaluates it next and completes the Job Request Form.</p>
       <label>Title<input name="title" required maxLength={120} placeholder="e.g. Shading removal in courtyard" /></label>
-      <label>What is needed and why<textarea name="description" required /></label>
+      <label>What is needed and why <span className="muted">({desc.length}/500)</span>
+        <textarea name="description" required maxLength={500} rows={7} value={desc} onChange={(e) => setDesc(e.target.value)}
+          placeholder="What is the problem or need, where, and why it matters. Up to 500 characters." /></label>
       <div className="grid2">
         <label>Priority
           <select name="priority" value={priority} onChange={(e) => setPriority(e.target.value)}>
