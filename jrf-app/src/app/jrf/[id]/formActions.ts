@@ -5,9 +5,11 @@ import { supabaseServer } from "@/lib/supabase/server";
 
 const num = (v: FormDataEntryValue | null) => {
   const s = String(v ?? "").replace(/,/g, "").trim();
-  return s === "" ? null : Number(s);
+  return s === "" ? null : Number(s); // NaN is rejected by the database
 };
 const txt = (v: FormDataEntryValue | null) => String(v ?? "").trim();
+// An update that matches no row means the request moved on, or this person no longer holds it.
+const NOT_SAVED = "Not saved: this request has moved to another step, or you no longer hold it. Refresh the page.";
 
 // Department head: the Job Request Form. Saving does not submit; submitting is a separate step.
 export async function saveJrfForm(f: FormData) {
@@ -42,31 +44,36 @@ export async function saveJrfForm(f: FormData) {
     redirect(`/jrf/${id}?error=` + encodeURIComponent("Discount rate must be at least 8%."));
   }
   const supabase = await supabaseServer();
-  const { error } = await supabase.from("jrfs").update(row).eq("id", id);
+  const { data, error } = await supabase.from("jrfs").update(row).eq("id", id).select("id, priority");
   revalidatePath(`/jrf/${id}`);
-  redirect(`/jrf/${id}` + (error ? "?error=" + encodeURIComponent(error.message) : "?ok=" + encodeURIComponent("Job Request Form saved. Submit it to EMO when ready.")));
+  const msg = error?.message ?? (!data?.length ? NOT_SAVED : null);
+  const next = data?.[0]?.priority === "legal" ? "Legal" : "EMO";
+  redirect(`/jrf/${id}` + (msg ? "?error=" + encodeURIComponent(msg) : "?ok=" + encodeURIComponent(`Job Request Form saved. Sign and submit it to ${next} from Your action when ready.`)));
 }
 
 // HAI: project code and name, required before accepting the request as a project.
 export async function saveProjectIdentity(f: FormData) {
   const id = txt(f.get("id"));
   const supabase = await supabaseServer();
-  const { error } = await supabase.from("jrfs").update({
+  const { data, error } = await supabase.from("jrfs").update({
     project_code: txt(f.get("project_code")).toUpperCase() || null,
     project_name: txt(f.get("project_name")) || null,
-  }).eq("id", id);
+  }).eq("id", id).select("id");
   revalidatePath(`/jrf/${id}`);
-  redirect(`/jrf/${id}` + (error ? "?error=" + encodeURIComponent(error.message.includes("project_code") ? "That project code is already used." : error.message) : "?ok=" + encodeURIComponent("Project code and name saved.")));
+  const msg = error ? (error.message.includes("duplicate") ? "That project code is already used." : error.message) : !data?.length ? NOT_SAVED : null;
+  redirect(`/jrf/${id}` + (msg ? "?error=" + encodeURIComponent(msg) : "?ok=" + encodeURIComponent("Project code and name saved.")));
 }
 
 // Originator: edit the title and request text while the request is a draft or returned to them.
 export async function saveRequest(f: FormData) {
   const id = txt(f.get("id"));
   const title = txt(f.get("title"));
-  const description = txt(f.get("description")).slice(0, 500);
+  const description = txt(f.get("description"));
   if (!title || !description) redirect(`/jrf/${id}?error=` + encodeURIComponent("Title and request text are required."));
+  if (title.length > 120 || description.length > 500) redirect(`/jrf/${id}?error=` + encodeURIComponent("Title is limited to 120 characters and the request text to 500."));
   const supabase = await supabaseServer();
-  const { error } = await supabase.from("jrfs").update({ title, description }).eq("id", id);
+  const { data, error } = await supabase.from("jrfs").update({ title, description }).eq("id", id).select("id");
   revalidatePath(`/jrf/${id}`);
-  redirect(`/jrf/${id}` + (error ? "?error=" + encodeURIComponent(error.message) : "?ok=" + encodeURIComponent("Request saved.")));
+  const msg = error?.message ?? (!data?.length ? NOT_SAVED : null);
+  redirect(`/jrf/${id}` + (msg ? "?error=" + encodeURIComponent(msg) : "?ok=" + encodeURIComponent("Request saved. Submit it from Your action when ready.")));
 }

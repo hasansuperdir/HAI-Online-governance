@@ -6,13 +6,18 @@ import { ROLE_LABEL } from "./labels";
 type Dept = { id: string; code: string; name: string };
 
 // The one-time password is shown here once and never stored in readable form.
-function Handover({ email, pw }: { email: string; pw: string }) {
+function Handover({ email, pw, onClose }: { email: string; pw: string; onClose: () => void }) {
+  const [copied, setCopied] = useState("");
   const text = `HAI Job Requests: https://hai-jrf.vercel.app\nEmail: ${email}\nOne-time password: ${pw}\nYou will be asked to choose your own password at first sign-in.`;
   return (
     <div className="card" style={{ borderColor: "var(--accent)" }}>
       <p><strong>Give this to {email} privately.</strong> It is shown only once.</p>
       <pre style={{ whiteSpace: "pre-wrap", userSelect: "all" }}>{text}</pre>
-      <button type="button" onClick={() => navigator.clipboard.writeText(text)}>Copy</button>
+      <div className="row">
+        <button type="button" onClick={() => navigator.clipboard.writeText(text).then(() => setCopied("Copied."), () => setCopied("Copy failed: select the text and copy it by hand."))}>Copy</button>
+        <button type="button" className="back" onClick={onClose}>I have handed it over: hide</button>
+        {copied && <span role="status">{copied}</span>}
+      </div>
     </div>
   );
 }
@@ -63,7 +68,7 @@ export function AddPerson({ departments }: { departments: Dept[] }) {
         {error && <p className="error">{error}</p>}
         <div><button type="submit" disabled={busy}>{busy ? "Creating" : "Create account"}</button></div>
       </form>
-      {result && <Handover email={result.email} pw={result.pw} />}
+      {result && <Handover email={result.email} pw={result.pw} onClose={() => setResult(null)} />}
     </>
   );
 }
@@ -71,16 +76,19 @@ export function AddPerson({ departments }: { departments: Dept[] }) {
 export function ResetButton({ userId, email }: { userId: string; email: string }) {
   const [pw, setPw] = useState("");
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   async function go() {
     if (!window.confirm(`Give ${email} a new one-time password? Their current password stops working.`)) return;
+    setBusy(true); setError("");
     const { data, error } = await supabaseBrowser().rpc("admin_reset_password", { p_user: userId });
+    setBusy(false);
     if (error) setError(error.message); else setPw(data as string);
   }
   return (
     <>
-      <button type="button" className="back" onClick={go}>New one-time password</button>
+      <button type="button" className="back" onClick={go} disabled={busy}>{busy ? "Creating" : "New one-time password"}</button>
       {error && <span className="error">{error}</span>}
-      {pw && <Handover email={email} pw={pw} />}
+      {pw && <Handover email={email} pw={pw} onClose={() => setPw("")} />}
     </>
   );
 }

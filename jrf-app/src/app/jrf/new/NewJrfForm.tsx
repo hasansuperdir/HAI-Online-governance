@@ -16,6 +16,7 @@ export default function NewJrfForm({ departmentId, userId }: { departmentId: str
     const priority = String(f.get("priority") || "normal");
     const reason = String(f.get("priority_reason") || "").trim();
     if (priority !== "normal" && !reason) return setError("Write the reason for this priority.");
+    if (!String(f.get("title") || "").trim() || !String(f.get("description") || "").trim()) return setError("Title and request text are required.");
     const files = (f.getAll("files") as File[]).filter((x) => x.size > 0);
     if (priority === "authority" && !files.length)
       return setError("Authority obligation: attach the proof (regulation, memorandum, authority letter or email).");
@@ -51,11 +52,11 @@ export default function NewJrfForm({ departmentId, userId }: { departmentId: str
             <option value="authority">Authority obligation</option>
           </select>
         </label>
-        <label>Reason for the priority<input name="priority_reason" placeholder={priority === "authority" ? "Which authority, which requirement, deadline" : "Required unless Normal"} /></label>
+        <label>Reason for the priority{priority !== "normal" && " *"}<input name="priority_reason" required={priority !== "normal"} maxLength={300} placeholder={priority === "authority" ? "Which authority, which requirement, deadline" : "Required unless Normal"} /></label>
       </div>
       <label>{priority === "authority" ? <strong>Proof of the authority requirement (required): regulation, memorandum, letter or email</strong> : "Supporting documents (photos, drawings, letters)"} <span className="muted">up to {MAX_MB} MB each</span>
         <input name="files" type="file" multiple required={priority === "authority"} /></label>
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
       <div className="row"><button type="submit" disabled={busy || !departmentId}>{busy ? "Saving" : "Save as draft"}</button><span className="muted">You submit it from the next page.</span></div>
     </form>
   );

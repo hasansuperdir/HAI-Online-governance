@@ -5,7 +5,16 @@ import { supabaseServer } from "@/lib/supabase/server";
 async function addCode(f: FormData) {
   "use server";
   const supabase = await supabaseServer();
-  const dept = String(f.get("department_id"));
+  const dept = String(f.get("department_id") || "");
+  const amount = Number(String(f.get("approved_amount") || "").replace(/[,\s]/g, ""));
+  const seqN = Number(f.get("seq"));
+  const fyN = Number(f.get("fiscal_year"));
+  const problem = !dept ? "Choose a department."
+    : !Number.isFinite(amount) || amount <= 0 ? "Approved amount must be a number above zero."
+    : !Number.isInteger(seqN) || seqN < 1 || seqN > 999 ? "Line number must be a whole number from 1 to 999."
+    : !Number.isInteger(fyN) || fyN < 2020 || fyN > 2099 ? "Fiscal year must be between 2020 and 2099."
+    : !String(f.get("description") || "").trim() ? "Description is required." : "";
+  if (problem) redirect("/budget?error=" + encodeURIComponent(problem));
   const { data: d } = await supabase.from("departments").select("code").eq("id", dept).single();
   const fy = Number(f.get("fiscal_year"));
   const exp = String(f.get("expense"));
@@ -15,7 +24,7 @@ async function addCode(f: FormData) {
     code, department_id: dept, fiscal_year: fy, expense: exp,
     description: String(f.get("description") || "").trim(),
     gl_account: String(f.get("gl_account") || "").trim(),
-    approved_amount: Number(String(f.get("approved_amount")).replace(/,/g, "")),
+    approved_amount: amount,
   });
   revalidatePath("/budget");
   redirect("/budget?" + (error ? "error=" + encodeURIComponent(error.message.includes("duplicate") ? `${code} already exists` : error.message) : "ok=" + encodeURIComponent(`${code} added`)));

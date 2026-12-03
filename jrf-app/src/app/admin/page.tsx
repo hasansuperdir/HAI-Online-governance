@@ -54,8 +54,8 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
             ))}
             <tr><td colSpan={4} style={{ padding: 0 }}>
               <form action={saveDepartment} className="row" style={{ padding: "8px 0" }}>
-                <input name="code" placeholder="FAC" maxLength={3} required style={{ width: 70 }} aria-label="New code" />
-                <input name="name" placeholder="Department name" required aria-label="New name" />
+                <input name="code" placeholder="FAC" maxLength={3} minLength={3} pattern="[A-Za-z]{3}" required style={{ width: 70 }} aria-label="New code" />
+                <input name="name" placeholder="Department name" required minLength={2} aria-label="New name" />
                 <select name="head_id" defaultValue="" aria-label="New head">
                   <option value="">No head yet</option>
                   {people?.filter((p) => p.is_active).map((p) => <option key={p.id} value={p.id}>{p.full_name || p.email}</option>)}
@@ -93,7 +93,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
                         {departments?.map((d) => <option key={d.id} value={d.id}>{d.code} {d.name}</option>)}
                       </select>
                     </label>
-                    <label className="row" style={{ alignSelf: "end" }}><input type="checkbox" name="is_active" defaultChecked={p.is_active} /> Active (untick to block sign-in to any step)</label>
+                    <label className="row" style={{ alignSelf: "end" }}><input type="checkbox" name="is_active" defaultChecked={p.is_active} /> Active (untick to stop this person acting on any request or raising new ones)</label>
                   </div>
                   <div className="row">
                     {Object.entries(ROLE_LABEL).map(([k, l]) => (

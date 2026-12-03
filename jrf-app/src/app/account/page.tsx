@@ -11,9 +11,11 @@ export default function Account() {
   const [msg, setMsg] = useState("");
 
   async function refresh() {
-    const { data } = await sb.auth.mfa.listFactors();
+    const { data, error } = await sb.auth.mfa.listFactors();
+    if (error) { setEnabled(null); return setMsg("Could not check two-step verification. Refresh the page."); }
     setEnabled(Boolean(data?.totp?.some((f) => f.status === "verified")));
   }
+  const [busy, setBusy] = useState(false);
   useEffect(() => { refresh(); }, []);
 
   async function start() {
@@ -35,10 +37,22 @@ export default function Account() {
   }
 
   async function turnOff() {
+    if (!window.confirm("Turn off two-step verification? Signing in will need only your password.")) return;
+    setBusy(true);
     const { data } = await sb.auth.mfa.listFactors();
-    for (const f of data?.totp ?? []) await sb.auth.mfa.unenroll({ factorId: f.id });
+    for (const f of data?.totp ?? []) {
+      const { error } = await sb.auth.mfa.unenroll({ factorId: f.id });
+      if (error) { setBusy(false); setMsg("Could not turn it off: " + error.message); return refresh(); }
+    }
+    setBusy(false);
     setMsg("Two-step verification is off.");
     refresh();
+  }
+
+  async function cancelSetup() {
+    if (enroll) await sb.auth.mfa.unenroll({ factorId: enroll.id });
+    setEnroll(null);
+    setMsg("");
   }
 
   return (
@@ -48,7 +62,7 @@ export default function Account() {
         <h2>Two-step verification</h2>
         <p className="muted">Optional. With it on, signing in also needs a code from an authenticator app (Google Authenticator, Microsoft Authenticator).</p>
         {enabled === null ? <p className="muted">Checking</p> : enabled ? (
-          <div className="row"><span className="pill">On</span><button className="stop" type="button" onClick={turnOff}>Turn off</button></div>
+          <div className="row"><span className="pill">On</span><button className="stop" type="button" onClick={turnOff} disabled={busy}>{busy ? "Turning off" : "Turn off"}</button></div>
         ) : !enroll ? (
           <div><button type="button" onClick={start}>Turn on</button></div>
         ) : (
@@ -58,7 +72,7 @@ export default function Account() {
             <img src={enroll.qr} alt="QR code for your authenticator app" width={180} height={180} />
             <p className="muted">Or type this key: <code>{enroll.secret}</code></p>
             <label>Code<input id="enroll-code" name="code" inputMode="numeric" pattern="[0-9]{6}" required /></label>
-            <button type="submit">Confirm</button>
+            <div className="row"><button type="submit">Confirm</button><button type="button" className="back" onClick={cancelSetup}>Cancel setup</button></div>
           </form>
         )}
         {msg && <p>{msg}</p>}
