@@ -9,9 +9,13 @@ const LINKS = [
   { href: "/account", label: "Account", match: (p: string) => p.startsWith("/account") },
 ];
 
-export default function NavLinks({ isAdmin }: { isAdmin: boolean }) {
+export default function NavLinks({ isAdmin, isFinance }: { isAdmin: boolean; isFinance: boolean }) {
   const path = usePathname();
-  const links = isAdmin ? [...LINKS, { href: "/admin", label: "Admin", match: (p: string) => p.startsWith("/admin") }] : LINKS;
+  const links = [
+    ...LINKS,
+    ...(isAdmin || isFinance ? [{ href: "/budget", label: "Budget codes", match: (p: string) => p.startsWith("/budget") }] : []),
+    ...(isAdmin ? [{ href: "/admin", label: "Admin", match: (p: string) => p.startsWith("/admin") }] : []),
+  ];
   return (
     <>
       {links.map((l) => (

@@ -2,6 +2,11 @@ import { notFound } from "next/navigation";
 import { supabaseServer } from "@/lib/supabase/server";
 import { transition } from "@/app/actions";
 import Uploader from "@/components/Uploader";
+import JrfForm, { type JrfFields, type BudgetCode } from "./JrfForm";
+import { saveProjectIdentity } from "./formActions";
+
+const qar = (n: number | null | undefined) => (n == null ? "" : `QAR ${Number(n).toLocaleString("en-GB")}`);
+const FUNDING: Record<string, string> = { supplementary_budget: "Supplementary budget", reallocation: "Reallocation" };
 import { ACTIONS, CLOSED, EMO_ACTIONS, HOLDER_LABEL, PRIORITY_LABEL, STATUS_LABEL, type Action, type Holder, type Status } from "@/lib/workflow";
 
 const fmt = (d: string | null) => (d ? new Date(d).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Qatar" }) : "");
@@ -21,15 +26,15 @@ function ActionForm({ id, actions }: { id: string; actions: Action[] }) {
   );
 }
 
-export default async function JrfPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string }> }) {
+export default async function JrfPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; ok?: string }> }) {
   const { id } = await params;
-  const { error } = await searchParams;
+  const { error, ok } = await searchParams;
   const supabase = await supabaseServer();
   const { data: { user } } = await supabase.auth.getUser();
   const { data: o } = await supabase.from("jrf_overview").select("*").eq("id", id).maybeSingle();
   if (!o) notFound();
   const [{ data: j }, { data: events }, { data: cos }, { data: roles }, { data: holderCheck }] = await Promise.all([
-    supabase.from("jrfs").select("description, priority_reason, originator:profiles!jrfs_originator_id_fkey(full_name, email)").eq("id", id).single(),
+    supabase.from("jrfs").select("*, originator:profiles!jrfs_originator_id_fkey(full_name, email), signer:profiles!jrfs_head_signed_by_fkey(full_name, email), budget_code:budget_codes(code, description, gl_account)").eq("id", id).single(),
     supabase.from("jrf_events").select("id, action, from_status, to_status, comment, created_at, actor:profiles!jrf_events_actor_id_fkey(full_name, email)").eq("jrf_id", id).order("id"),
     supabase.from("change_orders").select("co_no, description, status, determined_amount, determined_days").eq("jrf_id", id).order("created_at"),
     supabase.from("user_roles").select("role").eq("user_id", user!.id),
@@ -49,6 +54,14 @@ export default async function JrfPage({ params, searchParams }: { params: Promis
   const mine = iHold ? ACTIONS[status] ?? [] : [];
   const emo = isEmo ? EMO_ACTIONS(status) : [];
   const originator = j?.originator as unknown as { full_name: string; email: string } | null;
+  const signer = j?.signer as unknown as { full_name: string; email: string } | null;
+  const bcode = j?.budget_code as unknown as { code: string; description: string; gl_account: string } | null;
+  const headEditing = iHold && (status === "head_preparing" || status === "returned_to_head");
+  const haiNaming = iHold && status === "hai_review";
+  const { data: codes } = headEditing
+    ? await supabase.from("budget_codes").select("id, code, description, approved_amount, committed_amount, expense").eq("department_id", o.department_id).order("code")
+    : { data: [] as BudgetCode[] };
+  const formStarted = Boolean(j?.scope_of_work || j?.budget_mode);
 
   return (
     <>
@@ -57,6 +70,7 @@ export default async function JrfPage({ params, searchParams }: { params: Promis
         <h1>{o.project_name ?? o.title}</h1>
       </div>
       {error && <p className="card error">{error}</p>}
+      {ok && <p className="card">{ok}</p>}
       <section className="card kv">
         <span className="muted">Status</span><span><strong>{STATUS_LABEL[status]}</strong></span>
         <span className="muted">Waiting for</span><span>{o.holder ? `${HOLDER_LABEL[o.holder as Exclude<Holder, null>]}: ${o.waiting_for ?? ""}` : "Nobody (closed)"}</span>
@@ -68,6 +82,48 @@ export default async function JrfPage({ params, searchParams }: { params: Promis
         <span className="muted">Estimated finish</span><span className={o.eta_is_manual ? "manual" : ""}>{day(o.eta) || "Not planned yet"}{o.eta_is_manual ? " (set by HAI)" : ""}</span>
       </section>
       <section className="card"><h2>Request</h2><p style={{ whiteSpace: "pre-wrap" }}>{j?.description}</p></section>
+
+      {headEditing && (
+        <section className="card"><h2>Job Request Form</h2>
+          <p className="muted">You are the department head for this request. Complete the form, save it, then sign and submit it to EMO.</p>
+          <JrfForm id={id} j={j as unknown as JrfFields} codes={(codes ?? []) as BudgetCode[]} />
+        </section>
+      )}
+      {!headEditing && formStarted && (
+        <section className="card"><h2>Job Request Form</h2>
+          <div className="kv">
+            <span className="muted">Scope of work</span><span style={{ whiteSpace: "pre-wrap" }}>{j?.scope_of_work}</span>
+            {j?.requirements && <><span className="muted">Requirements</span><span style={{ whiteSpace: "pre-wrap" }}>{j.requirements}</span></>}
+            <span className="muted">Target completion</span><span>{day(j?.target_completion ?? null)}{j?.target_fixed ? " (fixed date)" : ""}{j?.schedule_notes ? `. ${j.schedule_notes}` : ""}</span>
+            <span className="muted">Justification</span><span style={{ whiteSpace: "pre-wrap" }}>{j?.benefit_justification}</span>
+            <span className="muted">Budget</span><span>{j?.budget_mode === "budgeted" ? `Budgeted, ${bcode?.code ?? ""} ${bcode?.description ?? ""}${bcode?.gl_account ? `, GL ${bcode.gl_account}` : ""}` : j?.budget_mode === "unbudgeted" ? "Unbudgeted (needs Finance approval)" : ""}{j?.expense ? `, ${String(j.expense).toUpperCase()}` : ""}</span>
+            {j?.budget_mode === "budgeted" && <><span className="muted">Amount</span><span>{qar(j.budget_amount)}</span></>}
+            {j?.budget_mode === "unbudgeted" && <>
+              <span className="muted">Estimated cost</span><span>{qar(j.estimated_cost)}{j.funding ? `, funded by ${FUNDING[j.funding]}` : ""}</span>
+              {j.non_revenue ? <>
+                <span className="muted">Compliance / risk</span><span style={{ whiteSpace: "pre-wrap" }}>{j.compliance_justification}</span>
+                <span className="muted">Life-cycle cost</span><span>{qar(j.life_cycle_cost)}</span>
+              </> : <>
+                <span className="muted">Business case</span><span>NPV {qar(j.npv)} at {j.discount_rate}%, IRR {j.irr_pct}%, payback {j.payback_years} years, ROI {j.roi_pct}%</span>
+              </>}
+            </>}
+            {j?.head_signed_at && <><span className="muted">Signed by</span><span>{signer?.full_name || signer?.email}, {fmt(j.head_signed_at)}</span></>}
+          </div>
+        </section>
+      )}
+      {haiNaming && (
+        <section className="card"><h2>Project identity</h2>
+          <p className="muted">Give the project a code and a name before accepting it, e.g. A200, "Al Sadd Energy Efficiency on HVAC equipment".</p>
+          <form className="form" action={saveProjectIdentity}>
+            <input type="hidden" name="id" value={id} />
+            <div className="grid2">
+              <label>Project code<input name="project_code" defaultValue={j?.project_code ?? ""} required maxLength={20} /></label>
+              <label>Project name<input name="project_name" defaultValue={j?.project_name ?? ""} required /></label>
+            </div>
+            <div><button type="submit" className="back">Save code and name</button></div>
+          </form>
+        </section>
+      )}
 
       {mine.length > 0 && (<section className="card"><h2>Your action</h2><ActionForm id={id} actions={mine} /></section>)}
       {emo.length > 0 && (<section className="card"><h2>EMO powers</h2><ActionForm id={id} actions={emo} /></section>)}

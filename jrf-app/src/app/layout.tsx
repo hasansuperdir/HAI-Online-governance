@@ -9,9 +9,10 @@ export const metadata: Metadata = { title: "HAI Job Requests", description: "Job
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const supabase = await supabaseServer();
   const { data: { user } } = await supabase.auth.getUser();
-  const { data: adminRow } = user
-    ? await supabase.from("user_roles").select("role").eq("user_id", user.id).eq("role", "admin").maybeSingle()
-    : { data: null };
+  const { data: myRoles } = user
+    ? await supabase.from("user_roles").select("role").eq("user_id", user.id)
+    : { data: [] as { role: string }[] };
+  const has = (r: string) => Boolean(myRoles?.some((x) => x.role === r));
   return (
     <html lang="en">
       <head>
@@ -23,7 +24,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <Link className="brand" href="/">HAI Job Requests</Link>
           {user && (
             <>
-              <NavLinks isAdmin={Boolean(adminRow)} />
+              <NavLinks isAdmin={has("admin")} isFinance={has("finance")} />
               <form action="/auth/signout" method="post"><button className="back" type="submit">Sign out</button></form>
             </>
           )}
