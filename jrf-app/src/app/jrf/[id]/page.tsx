@@ -14,12 +14,12 @@ const day = (d: string | null) => (d ? new Date(d).toLocaleDateString("en-GB", {
 
 function ActionForm({ id, actions }: { id: string; actions: Action[] }) {
   return (
-    <form className="form" action={transition}>
+    <form className="form">
       <input type="hidden" name="id" value={id} />
       <label>Comment or reason<textarea id="comment" name="comment" placeholder="Required when returning, rejecting, suspending or cancelling" /></label>
       <div className="row">
         {actions.map((a) => (
-          <button key={a.key} className={a.tone === "go" ? "" : a.tone} type="submit" name="action" value={a.key}>{a.label}</button>
+          <button key={a.key} className={a.tone === "go" ? "" : a.tone} type="submit" formAction={transition.bind(null, a.key)}>{a.label}</button>
         ))}
       </div>
     </form>
