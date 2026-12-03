@@ -14,15 +14,17 @@ export default function Reset() {
     if (password !== String(f.get("confirm"))) return setError("The two passwords are different.");
     setBusy(true);
     setError("");
-    const { error } = await supabaseBrowser().auth.updateUser({ password });
-    setBusy(false);
-    if (error) return setError(error.message);
+    const supabase = supabaseBrowser();
+    const { error } = await supabase.auth.updateUser({ password });
+    if (error) { setBusy(false); return setError(error.message); }
+    await supabase.rpc("password_changed");
     window.location.assign("/");
   }
 
   return (
     <div className="card" style={{ maxWidth: 420, margin: "40px auto", width: "100%" }}>
       <h1>Set a new password</h1>
+      <p className="muted">If you signed in with a one-time password from the HAI admin, choose your own now. Nobody else will know it.</p>
       <form className="form" onSubmit={onSubmit}>
         <label>New password<input name="password" type="password" autoComplete="new-password" required /></label>
         <label>Repeat it<input name="confirm" type="password" autoComplete="new-password" required /></label>

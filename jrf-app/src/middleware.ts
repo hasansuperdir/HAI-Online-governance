@@ -39,6 +39,16 @@ export async function middleware(request: NextRequest) {
       return NextResponse.redirect(url);
     }
   }
+  // Accounts created by the admin start with a one-time password that must be replaced.
+  if (user && path !== "/reset" && path !== "/mfa" && !PUBLIC.includes(path) && !path.startsWith("/auth/")) {
+    const { data: me } = await supabase.from("profiles").select("must_change_password").eq("id", user.id).maybeSingle();
+    if (me?.must_change_password) {
+      const url = request.nextUrl.clone();
+      url.pathname = "/reset";
+      url.search = "?first=1";
+      return NextResponse.redirect(url);
+    }
+  }
   return response;
 }
 

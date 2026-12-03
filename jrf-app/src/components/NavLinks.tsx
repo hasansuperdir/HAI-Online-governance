@@ -9,11 +9,12 @@ const LINKS = [
   { href: "/account", label: "Account", match: (p: string) => p.startsWith("/account") },
 ];
 
-export default function NavLinks() {
+export default function NavLinks({ isAdmin }: { isAdmin: boolean }) {
   const path = usePathname();
+  const links = isAdmin ? [...LINKS, { href: "/admin", label: "Admin", match: (p: string) => p.startsWith("/admin") }] : LINKS;
   return (
     <>
-      {LINKS.map((l) => (
+      {links.map((l) => (
         <Link key={l.href} href={l.href} className={l.match(path) ? "active" : ""} aria-current={l.match(path) ? "page" : undefined}>
           {l.label}
         </Link>
