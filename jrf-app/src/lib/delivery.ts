@@ -28,6 +28,12 @@ export const LOG_LABEL: Record<string, string> = {
   handover_submitted: "Handover package submitted",
   handover_accepted: "Handover package accepted",
   handover_returned: "Handover package returned",
+  contract_created: "Contract profile created (draft)",
+  contract_verified: "Contract profile verified against executed documents",
+  contract_active: "Contract profile activated",
+  contract_rule_decided: "Contract period decided (signed reference)",
+  contract_party_updated: "Appointment receipt or revocation recorded",
+  contract_deadline_closed: "Contract clock closed",
 };
 
 // Document Control. Review outcome, issue purpose and visibility are separate fields.
@@ -92,3 +98,19 @@ export function previewMetrics(u: UpdateFigures, b: BaselineFigures, requested: 
 }
 
 export const GATE_STAGES = [3, 4, 5, 6];
+
+// Contracts. Dates stay candidates until the profile is active and the rule has a signed decision.
+export const CONTRACT_STATUS: Record<string, string> = { draft: "Draft, not active", verified: "Verified, not active", active: "Active" };
+export const PARTY_ROLE: Record<string, string> = {
+  employer: "Employer", engineer: "Engineer", engineer_assistant: "Engineer's assistant", employer_representative: "Employer's representative",
+  contractor: "Contractor", contractor_representative: "Contractor's representative", design_consultant: "Design consultant", supervision_consultant: "Supervision consultant",
+};
+export const RESPONSIBLE: Record<string, string> = {
+  contractor: "Contractor", engineer: "Engineer", employer: "Employer", design_consultant: "Design consultant",
+  supervision_consultant: "Supervision consultant", hai: "HAI", finance: "Finance",
+};
+export const CLOCK_TYPE: Record<string, string> = { contractual: "Contractual", consultant: "Consultant", internal_sla: "Internal SLA", statutory: "Statutory" };
+export const UNIT: Record<string, string> = { hours: "hours", calendar_days: "calendar days", working_days: "working days" };
+export const SCOPE: Record<string, string> = { works: "Works", section: "Section", part: "Part" };
+export const CLOSE_OUTCOME: Record<string, string> = { done: "Done", not_applicable: "Not applicable", superseded: "Superseded" };
+export const eventLabel = (k: string) => (k.charAt(0).toUpperCase() + k.slice(1)).replace(/_/g, " ").replace(/\btoc\b/gi, "TOC").replace(/\bipc\b/gi, "IPC").replace(/\bdnp\b/gi, "DNP");

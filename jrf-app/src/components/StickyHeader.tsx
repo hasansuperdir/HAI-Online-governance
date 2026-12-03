@@ -26,7 +26,7 @@ const days = (d: number) => `${d > 0 ? "+" : d < 0 ? "−" : "±"}${Math.abs(d)}
 export default function StickyHeader(p: {
   jrfNo: string; projectCode: string | null; title: string; statusLabel: string; stage: number | null; stageNote: string;
   waitingFor: string; dueAt: string | null; overdue: boolean; closed: boolean; hasAction: boolean; returned: boolean; suspended: boolean;
-  closedCovered?: boolean; m: Metrics | null; metricsError: boolean; eta: string | null; etaManual: boolean;
+  closedCovered?: boolean; contract?: { next: string; overdue: number } | null; m: Metrics | null; metricsError: boolean; eta: string | null; etaManual: boolean;
 }) {
   const m = p.m;
   const base = m?.baseline_version != null;
@@ -56,6 +56,7 @@ export default function StickyHeader(p: {
         {p.closedCovered ? <span><strong>Closed at Stage 2 · HAI feasibility</strong></span>
           : p.stage != null && <span><strong>{stageName(p.stage)}</strong>{p.stageNote ? ` · ${p.stageNote}` : ""}</span>}
         <span>{p.closed ? "Closed" : `With ${p.waitingFor}`}</span>
+        {p.contract && <a href="#contracts" className={p.contract.overdue ? "overdue" : undefined}>{p.contract.next}{p.contract.overdue ? ` · ${p.contract.overdue} contract clock${p.contract.overdue === 1 ? "" : "s"} overdue` : ""}</a>}
         {!p.closed && p.dueAt && <span className={p.overdue ? "overdue" : ""}>{p.overdue ? "Overdue: was due " : "Response due "}{dayTime(p.dueAt)}</span>}
         {p.metricsError ? <span className="overdue">Metrics unavailable. <a href="">Retry</a></span>
           : m && !m.can_see ? <span className="muted">Cost figures are visible to HAI, EMO, Finance and the department head.</span>

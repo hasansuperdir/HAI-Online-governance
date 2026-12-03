@@ -218,3 +218,120 @@ export async function decideHandover(f: FormData) {
   revalidatePath(`/jrf/${id}`);
   redirect(`/jrf/${id}?open=action&` + (error ? `error=${encodeURIComponent(plain(error.message))}` : `ok=${encodeURIComponent(decision === "accepted" ? "Handover accepted. The request is completed." : "Handover returned to HAI.")}`) + "#action");
 }
+
+// Contracts. The database enforces: draft by default, verification needs the three executed documents,
+// activation needs receipt of the Engineer appointment, rules are versioned, nothing is decided automatically.
+const s = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
+// datetime-local values are Doha time.
+const doha = (v: string) => (v ? `${v}:00+03:00` : null);
+const kBack = (id: string, k: string, sec: string, err: string | null, ok: string) =>
+  redirect(`/delivery/${id}/contracts/${k}?` + (err ? `error=${encodeURIComponent(err)}` : `ok=${encodeURIComponent(ok)}`) + `#${sec}`);
+
+export async function createContract(f: FormData) {
+  const id = s(f, "id");
+  const supabase = await supabaseServer();
+  const sum = s(f, "contract_sum").replace(/,/g, "");
+  const { data, error } = await supabase.from("delivery_contracts").insert({
+    jrf_id: id, name: s(f, "name"), edition: s(f, "edition"), basis: s(f, "basis"), contract_sum: sum ? Number(sum) : null,
+  }).select("id").single();
+  revalidatePath(`/delivery/${id}`);
+  if (error || !data) back(id, "contracts", plain(error?.message ?? "Not created."), "");
+  else kBack(id, data.id, "profile", null, "Contract profile created as a draft. No dates are firm and no powers apply until it is verified and activated.");
+}
+
+export async function verifyContract(f: FormData) {
+  const id = s(f, "id"), k = s(f, "contract");
+  const supabase = await supabaseServer();
+  const { data, error } = await supabase.from("delivery_contracts").update({
+    executed_agreement_ref: s(f, "executed_agreement_ref"), award_letter_ref: s(f, "award_letter_ref"), appendix_ref: s(f, "appendix_ref"), status: "verified",
+  }).eq("id", k).select("id");
+  revalidatePath(`/delivery/${id}/contracts/${k}`);
+  kBack(id, k, "profile", error ? plain(error.message) : data?.length ? null : "Not verified: only a module administrator verifies.", "Profile verified. It is still not active.");
+}
+
+export async function activateContract(f: FormData) {
+  const id = s(f, "id"), k = s(f, "contract");
+  const supabase = await supabaseServer();
+  const { data, error } = await supabase.from("delivery_contracts").update({ status: "active" }).eq("id", k).select("id");
+  revalidatePath(`/delivery/${id}/contracts/${k}`);
+  kBack(id, k, "profile", error ? plain(error.message) : data?.length ? null : "Not activated: only a module administrator activates.", "Profile active. Decided periods are now firm.");
+}
+
+export async function addParty(f: FormData) {
+  const id = s(f, "id"), k = s(f, "contract");
+  const supabase = await supabaseServer();
+  const { error } = await supabase.from("delivery_contract_parties").insert({
+    contract_id: k, role: s(f, "role"), name: s(f, "name"), user_id: s(f, "user_id") || null,
+    powers: s(f, "powers"), limits: s(f, "limits"), source: s(f, "source"), effective_from: s(f, "effective_from") || null,
+  });
+  revalidatePath(`/delivery/${id}/contracts/${k}`);
+  kBack(id, k, "authority", error ? plain(error.message) : null, "Appointment added to the authority register.");
+}
+
+export async function recordReceipt(f: FormData) {
+  const id = s(f, "id"), k = s(f, "contract"), side = s(f, "side");
+  const col = side === "contractor" ? "received_by_contractor_at" : "received_by_employer_at";
+  const supabase = await supabaseServer();
+  const { data, error } = await supabase.from("delivery_contract_parties").update({ [col]: doha(s(f, "at")) }).eq("id", s(f, "party")).select("id");
+  revalidatePath(`/delivery/${id}/contracts/${k}`);
+  kBack(id, k, "authority", error ? plain(error.message) : data?.length ? null : "Not recorded: you do not have permission.", "Receipt recorded.");
+}
+
+export async function revokeParty(f: FormData) {
+  const id = s(f, "id"), k = s(f, "contract");
+  const supabase = await supabaseServer();
+  const { data, error } = await supabase.from("delivery_contract_parties").update({ revoked_at: doha(s(f, "at")), revocation_note: s(f, "note") }).eq("id", s(f, "party")).select("id");
+  revalidatePath(`/delivery/${id}/contracts/${k}`);
+  kBack(id, k, "authority", error ? plain(error.message) : data?.length ? null : "Not recorded: you do not have permission.", "Revocation recorded. The appointment no longer carries powers.");
+}
+
+export async function addRule(f: FormData) {
+  const id = s(f, "id"), k = s(f, "contract");
+  const supabase = await supabaseServer();
+  const { data, error } = await supabase.from("delivery_clause_rules").insert({
+    contract_id: k, clause: s(f, "clause"), topic: s(f, "topic"), action: s(f, "action"), responsible: s(f, "responsible"),
+    trigger_event: s(f, "trigger_event").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, ""),
+    clock_type: s(f, "clock_type") || "contractual", deemed_outcome: s(f, "deemed_outcome"), note: s(f, "note"), pdf_pages: s(f, "pdf_pages"),
+  }).select("id").single();
+  if (error || !data) { revalidatePath(`/delivery/${id}/contracts/${k}`); kBack(id, k, "rules", plain(error?.message ?? "Not added."), ""); return; }
+  const { error: e2 } = await supabase.from("delivery_rule_candidates").insert({ rule_id: data.id, duration: Number(s(f, "duration")), unit: s(f, "unit"), source: s(f, "source") });
+  revalidatePath(`/delivery/${id}/contracts/${k}`);
+  kBack(id, k, "rules", e2 ? `Rule added, but its period was not: ${plain(e2.message)}` : null, "Rule added with its first candidate period.");
+}
+
+export async function addCandidate(f: FormData) {
+  const id = s(f, "id"), k = s(f, "contract");
+  const supabase = await supabaseServer();
+  const { error } = await supabase.from("delivery_rule_candidates").insert({ rule_id: s(f, "rule"), duration: Number(s(f, "duration")), unit: s(f, "unit"), source: s(f, "source") });
+  revalidatePath(`/delivery/${id}/contracts/${k}`);
+  kBack(id, k, "rules", error ? plain(error.message) : null, "Candidate period added. It is flagged for Contracts review.");
+}
+
+export async function decideRule(f: FormData) {
+  const id = s(f, "id"), k = s(f, "contract");
+  const supabase = await supabaseServer();
+  const { error } = await supabase.from("delivery_rule_decisions").insert({ rule_id: s(f, "rule"), candidate_id: s(f, "candidate"), signed_reference: s(f, "signed_reference"), note: s(f, "note") });
+  revalidatePath(`/delivery/${id}/contracts/${k}`);
+  kBack(id, k, "rules", error ? plain(error.message) : null, "Decision recorded as a new version. Earlier versions are kept.");
+}
+
+export async function recordEvent(f: FormData) {
+  const id = s(f, "id"), k = s(f, "contract");
+  const supabase = await supabaseServer();
+  const { error } = await supabase.from("delivery_contract_events").insert({
+    contract_id: k, event_key: s(f, "event_key"), description: s(f, "description"), scope: s(f, "scope") || "works", scope_ref: s(f, "scope_ref"),
+    issued_at: doha(s(f, "issued_at")), received_at: doha(s(f, "received_at")), awareness_at: doha(s(f, "awareness_at")), evidence: s(f, "evidence"),
+  });
+  revalidatePath(`/delivery/${id}/contracts/${k}`);
+  revalidatePath(`/delivery/${id}`);
+  kBack(id, k, "deadlines", error ? (error.message.includes("check") ? "Give at least one of issue, receipt or awareness time." : plain(error.message)) : null, "Event recorded. Its clocks are listed below.");
+}
+
+export async function closeDeadline(f: FormData) {
+  const id = s(f, "id"), k = s(f, "contract");
+  const supabase = await supabaseServer();
+  const { error } = await supabase.from("delivery_deadline_closures").insert({ event_id: s(f, "event"), rule_id: s(f, "rule"), outcome: s(f, "outcome"), evidence: s(f, "evidence") });
+  revalidatePath(`/delivery/${id}/contracts/${k}`);
+  revalidatePath(`/delivery/${id}`);
+  kBack(id, k, "deadlines", error ? (error.code === "23505" ? "That clock is already closed." : plain(error.message)) : null, "Clock closed.");
+}

@@ -9,7 +9,9 @@ import { stageName, stageNote } from "@/lib/lifecycle";
 import { DELIVERY_ROLE, DELIVERY_ROLES, GATE_STAGES, ITEM_KIND, LOG_LABEL, PURPOSE, REVIEW_STATE, VISIBILITY } from "@/lib/delivery";
 import HandoverPackages, { loadPackages } from "@/components/HandoverPackages";
 import { date, dayTime, isOverdue, qar, ratio } from "@/lib/format";
-import { addGateItem, addMember, addMilestone, closeItem, moveMilestone, prepareUpdate, raiseItem, recordEvidence, recordStageFromWorkspace, registerDocument, removeMember, setLead, submitHandover } from "../actions";
+import { clockSummary, loadClocks } from "@/lib/contracts";
+import { CONTRACT_STATUS } from "@/lib/delivery";
+import { addGateItem, addMember, addMilestone, closeItem, moveMilestone, prepareUpdate, raiseItem, recordEvidence, recordStageFromWorkspace, registerDocument, createContract, removeMember, setLead, submitHandover } from "../actions";
 
 type Person = { full_name: string; email: string } | null;
 const who = (p: Person) => p?.full_name || p?.email || "";
@@ -48,6 +50,13 @@ export default async function DeliveryWorkspace({ params, searchParams }: {
     loadPackages(id),
   ]);
   if (!o) notFound();
+  const { data: contracts } = await supabase.from("delivery_contracts").select("id, name, status, contract_sum, edition").eq("jrf_id", id).order("created_at");
+  const { clocks } = await loadClocks(supabase, (contracts ?? []).map((c) => c.id));
+  const cSum = clockSummary(clocks);
+  const cActive = (contracts ?? []).some((c) => c.status === "active");
+  const cNext = cSum.next ? `Next ${cSum.next.lead.firm ? "contract deadline" : "candidate deadline"} ${dayTime(cSum.next.lead.due_at)} (${cSum.next.lead.clause})` : "No open contract clocks";
+  const contractStatus = !(contracts ?? []).length ? "No contract profile"
+    : [cActive ? "Active" : "Draft, not active", cSum.next ? `next ${date(new Date(cSum.next.lead.due_at).toLocaleDateString("en-CA", { timeZone: "Asia/Qatar" }))}` : "", cSum.overdue ? `${cSum.overdue} overdue` : ""].filter(Boolean).join(" · ");
   const status = o.status as Status;
   const closed = CLOSED.includes(status);
   const stage = o.current_riba_stage as number | null;
@@ -108,7 +117,8 @@ export default async function DeliveryWorkspace({ params, searchParams }: {
       <StickyHeader jrfNo={o.jrf_no} projectCode={o.project_code} title={o.project_name ?? o.title} statusLabel={STATUS_LABEL[status]}
         stage={stage} stageNote={note} waitingFor={holderName || "nobody"} dueAt={o.due_at} overdue={overdue} closed={closed}
         hasAction={false} returned={false} suspended={status === "suspended"} m={m} metricsError={Boolean(metricsError)}
-        eta={o.eta} etaManual={Boolean(o.eta_is_manual)} />
+        eta={o.eta} etaManual={Boolean(o.eta_is_manual)}
+        contract={(contracts ?? []).length ? { next: cNext, overdue: cSum.overdue } : null} />
       <SectionNav openId={open} />
       <div className="jrf-main" style={{ display: "grid", gap: 16 }}>
         <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
@@ -281,6 +291,30 @@ export default async function DeliveryWorkspace({ params, searchParams }: {
             </details>
           )}
           <p className="muted" style={{ margin: 0 }}>Entries are never deleted; they are closed with a note. Changes record their effect on scope, programme and cost; the formal change order itself is approved on the shared JRF.</p>
+        </Section>
+
+        <Section id="contracts" title="Contracts" status={contractStatus} open={open === "contracts"}>
+          {!(contracts ?? []).length ? <p className="muted" style={{ margin: 0 }}>No contract profile yet.</p> : (
+            <ul style={{ margin: 0 }}>{(contracts ?? []).map((c) => (
+              <li key={c.id}><Link href={`/delivery/${id}/contracts/${c.id}`}>{c.name}</Link> · {CONTRACT_STATUS[c.status]}{c.contract_sum != null ? ` · ${qar(c.contract_sum)}` : ""}{c.edition ? <div className="muted">{c.edition}</div> : null}</li>))}</ul>
+          )}
+          {(contracts ?? []).length > 0 && <p style={{ margin: 0 }} className={cSum.overdue ? "overdue" : undefined}>{cNext}{cSum.overdue ? ` · ${cSum.overdue} overdue` : ""}{!cActive && cSum.next ? <span className="muted"> (candidate dates for review, not firm)</span> : null}</p>}
+          {canApprove && (
+            <details>
+              <summary>Add a contract profile</summary>
+              <form action={createContract} className="form">
+                <input type="hidden" name="id" value={id} />
+                <p className="muted" style={{ margin: 0 }}>Each package gets its own profile. It starts as an inactive draft: no firm dates and no powers until verified against the executed agreement, award letter and approved appendix.</p>
+                <div className="grid2">
+                  <label>Package or contract name<input name="name" required maxLength={200} /></label>
+                  <label>Form of contract<input name="edition" maxLength={200} placeholder="e.g. FIDIC Red Book 1999, Particular Conditions" /></label>
+                  <label>Contract sum (QAR, optional)<input name="contract_sum" inputMode="decimal" /></label>
+                </div>
+                <label>Key terms<textarea name="basis" rows={3} maxLength={4000} placeholder="Commencement, completion, advance, bond, delay damages, retention, warranties" /></label>
+                <div><button type="submit">Create draft profile</button></div>
+              </form>
+            </details>
+          )}
         </Section>
 
         <Section id="gates" title="Stage review and handover" status={gateStatus} open={open === "gates"}>
