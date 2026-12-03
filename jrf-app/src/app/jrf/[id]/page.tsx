@@ -43,7 +43,7 @@ export default async function JrfPage({ params, searchParams }: {
   if (!user) notFound();
   const { data: o } = await supabase.from("jrf_overview").select("*").eq("id", id).maybeSingle();
   if (!o) notFound();
-  const [{ data: j }, { data: events }, { data: cos }, { data: roles }, { data: holderCheck }, { data: metricsRows, error: metricsError }, { data: baselines }, { data: reports }, { data: stageEvents }, { data: headOf }] = await Promise.all([
+  const [{ data: j }, { data: events }, { data: cos }, { data: roles }, { data: holderCheck }, { data: metricsRows, error: metricsError }, { data: baselines }, { data: reports }, { data: stageEvents }, { data: headOf }, { data: workspace }] = await Promise.all([
     supabase.from("jrfs").select("*, originator:profiles!jrfs_originator_id_fkey(full_name, email), signer:profiles!jrfs_head_signed_by_fkey(full_name, email), budget_code:budget_codes(code, description, gl_account)").eq("id", id).single(),
     supabase.from("jrf_events").select("id, action, from_status, to_status, comment, created_at, actor:profiles!jrf_events_actor_id_fkey(full_name, email), behalf:profiles!jrf_events_on_behalf_of_fkey(full_name, email)").eq("jrf_id", id).order("id"),
     supabase.from("change_orders").select("co_no, description, status, determined_amount, determined_days").eq("jrf_id", id).order("created_at"),
@@ -54,6 +54,7 @@ export default async function JrfPage({ params, searchParams }: {
     supabase.from("progress_reports").select("id, baseline_id, status_date, pv, ev, ac, etc_bottom_up, forecast_finish, evidence, entered_at, enterer:profiles!progress_reports_entered_by_fkey(full_name, email)").eq("jrf_id", id).order("status_date", { ascending: false }).order("entered_at", { ascending: false }),
     supabase.from("lifecycle_events").select("id, stage, kind, occurred_on, owner, reason, disposition, evidence, created_at, actor:profiles!lifecycle_events_actor_id_fkey(full_name, email)").eq("jrf_id", id).order("stage").order("created_at"),
     supabase.rpc("is_head_of", { uid: user.id, dept: o.department_id }),
+    supabase.from("delivery_projects").select("jrf_id").eq("jrf_id", id).maybeSingle(),
   ]);
   const { data: files, error: filesError } = await supabase.from("jrf_attachments")
     .select("id, path, file_name, size_bytes, status_at_upload, uploaded_at, uploader:profiles!jrf_attachments_uploaded_by_fkey(full_name, email)")
@@ -128,7 +129,10 @@ export default async function JrfPage({ params, searchParams }: {
       <SectionNav openId={openId} />
       <div className="jrf-layout">
         <div className="jrf-main">
-          <h1>{o.project_name ?? o.title}</h1>
+          <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+            <h1 style={{ margin: 0 }}>{o.project_name ?? o.title}</h1>
+            {workspace && <Link className="btn" href={`/delivery/${id}`}>Open Project Delivery</Link>}
+          </div>
           {errElsewhere && <p className="card error" role="alert">{error}</p>}
           {ok && <p className="card" role="status">{ok}</p>}
           <section className="card kv">

@@ -24,7 +24,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <Link className="brand" href="/">HAI Job Requests</Link>
           {user && (
             <>
-              <NavLinks isAdmin={has("admin")} isFinance={has("finance")} />
+              <NavLinks isAdmin={has("admin")} isFinance={has("finance")} isHai={has("hai") || has("admin")} />
               <form action="/auth/signout" method="post"><button className="back" type="submit">Sign out</button></form>
             </>
           )}
