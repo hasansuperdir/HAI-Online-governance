@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { supabaseServer } from "@/lib/supabase/server";
 import { transition } from "@/app/actions";
 import Uploader from "@/components/Uploader";
+import StatusPanel from "@/components/StatusPanel";
 import JrfForm, { type JrfFields, type BudgetCode } from "./JrfForm";
 import { saveProjectIdentity, saveRequest } from "./formActions";
 
@@ -70,8 +71,10 @@ export default async function JrfPage({ params, searchParams }: { params: Promis
     ? await supabase.rpc("budget_check", { p_jrf: id }).maybeSingle<{ approved: number; committed: number; claimed_by_others: number; remaining: number; requested: number | null; within: boolean }>()
     : { data: null };
 
+  const waitingText = o.holder ? `${HOLDER_LABEL[o.holder as Exclude<Holder, null>]}${o.waiting_for ? `: ${o.waiting_for}` : status === "draft" ? ": submit the request to the department head" : ""}` : "Nobody (closed)";
   return (
-    <>
+    <div className="jrf-layout">
+      <div className="jrf-main">
       <div>
         <p className="muted" style={{ margin: 0 }}>{o.jrf_no}{o.project_code ? ` is now project ${o.project_code}` : ""}</p>
         <h1>{o.project_name ?? o.title}</h1>
@@ -80,7 +83,7 @@ export default async function JrfPage({ params, searchParams }: { params: Promis
       {ok && <p className="card">{ok}</p>}
       <section className="card kv">
         <span className="muted">Status</span><span><strong>{STATUS_LABEL[status]}</strong></span>
-        <span className="muted">Waiting for</span><span>{o.holder ? `${HOLDER_LABEL[o.holder as Exclude<Holder, null>]}${o.waiting_for ? `: ${o.waiting_for}` : status === "draft" ? ": submit the request to the department head" : ""}` : "Nobody (closed)"}</span>
+        <span className="muted">Waiting for</span><span>{waitingText}</span>
         <span className="muted">Respond by</span><span className={o.due_at && new Date(o.due_at) < new Date() ? "overdue" : ""}>{CLOSED.includes(status) ? "" : day(o.due_at)}</span>
         <span className="muted">Priority</span><span><span className={`pill prio-${o.priority}`}>{PRIORITY_LABEL[o.priority as keyof typeof PRIORITY_LABEL]}</span> {j?.priority_reason}</span>
         <span className="muted">Department</span><span>{o.department_name}</span>
@@ -153,7 +156,7 @@ export default async function JrfPage({ params, searchParams }: { params: Promis
         </section>
       )}
 
-      {mine.length > 0 && (<section className="card"><h2>Your action</h2><ActionForm id={id} actions={mine} /></section>)}
+      {mine.length > 0 && (<section className="card" id="action"><h2>Your action</h2><ActionForm id={id} actions={mine} /></section>)}
       {emo.length > 0 && (<section className="card"><h2>EMO powers</h2><ActionForm id={id} actions={emo} /></section>)}
 
       {Boolean(cos?.length) && (
@@ -193,6 +196,11 @@ export default async function JrfPage({ params, searchParams }: { params: Promis
         })}</ol>
         {!events?.length && <p className="muted">Not submitted yet.</p>}
       </section>
-    </>
+      </div>
+      <StatusPanel jrfNo={o.jrf_no} status={status} statusLabel={STATUS_LABEL[status]} waitingFor={waitingText}
+        respondBy={CLOSED.includes(status) ? "" : day(o.due_at)} overdue={Boolean(o.due_at && new Date(o.due_at) < new Date())}
+        priorityLegal={o.priority === "legal"} unbudgeted={j?.budget_mode === "unbudgeted"}
+        beforeSuspend={(j?.status_before_suspend ?? null) as Status | null} closed={CLOSED.includes(status)} hasAction={mine.length > 0} />
+    </div>
   );
 }
