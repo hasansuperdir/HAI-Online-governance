@@ -66,6 +66,9 @@ export default async function JrfPage({ params, searchParams }: { params: Promis
     ? await supabase.from("budget_codes").select("id, code, description, approved_amount, committed_amount, expense").eq("department_id", o.department_id).order("code")
     : { data: [] as BudgetCode[] };
   const formStarted = Boolean(j?.scope_of_work || j?.budget_mode);
+  const { data: bc } = j?.budget_mode === "budgeted" && j?.budget_code_id
+    ? await supabase.rpc("budget_check", { p_jrf: id }).maybeSingle<{ approved: number; committed: number; claimed_by_others: number; remaining: number; requested: number | null; within: boolean }>()
+    : { data: null };
 
   return (
     <>
@@ -111,7 +114,18 @@ export default async function JrfPage({ params, searchParams }: { params: Promis
             <span className="muted">Target completion</span><span>{day(j?.target_completion ?? null)}{j?.target_fixed ? " (fixed date)" : ""}{j?.schedule_notes ? `. ${j.schedule_notes}` : ""}</span>
             <span className="muted">Justification</span><span style={{ whiteSpace: "pre-wrap" }}>{j?.benefit_justification}</span>
             <span className="muted">Budget</span><span>{j?.budget_mode === "budgeted" ? `Budgeted, ${bcode?.code ?? ""} ${bcode?.description ?? ""}${bcode?.gl_account ? `, GL ${bcode.gl_account}` : ""}` : j?.budget_mode === "unbudgeted" ? "Unbudgeted (needs Finance approval)" : ""}{j?.expense ? `, ${String(j.expense).toUpperCase()}` : ""}</span>
-            {j?.budget_mode === "budgeted" && <><span className="muted">Amount</span><span>{qar(j.budget_amount)}</span></>}
+            {j?.budget_mode === "budgeted" && <><span className="muted">Amount requested</span><span>{qar(j.budget_amount)}</span></>}
+            {bc && <>
+              <span className="muted">Budget check</span>
+              <span>
+                <span className={bc.within ? "budget-ok" : "budget-over"}>{bc.within ? "✓ Within budget" : `✗ Over budget by ${qar(Number(bc.requested ?? 0) - Number(bc.remaining))}`}</span>
+                <br />Approved {qar(bc.approved)}
+                {Number(bc.committed) > 0 && <>, committed {qar(bc.committed)}</>}
+                , claimed by other open requests {qar(bc.claimed_by_others)}
+                , remaining before this request {qar(bc.remaining)}
+                , remaining after {qar(Number(bc.remaining) - Number(bc.requested ?? 0))}
+              </span>
+            </>}
             {j?.budget_mode === "unbudgeted" && <>
               <span className="muted">Estimated cost</span><span>{qar(j.estimated_cost)}{j.funding ? `, funded by ${FUNDING[j.funding]}` : ""}</span>
               {j.non_revenue ? <>

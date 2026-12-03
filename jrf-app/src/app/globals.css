@@ -46,3 +46,5 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 @media (max-width: 560px) { .kv { grid-template-columns: 1fr; } }
 .timeline { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
 .timeline li { border-left: 3px solid var(--line); padding-left: 12px; }
+.budget-ok { color: #157347; font-weight: 700; }
+.budget-over { color: var(--danger); font-weight: 700; }
