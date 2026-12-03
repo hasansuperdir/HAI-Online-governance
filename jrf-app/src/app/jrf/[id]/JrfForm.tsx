@@ -94,7 +94,7 @@ export default function JrfForm({ id, j, codes }: { id: string; j: JrfFields; co
           </>
         )}
       </fieldset>
-      <div className="row"><button type="submit">Save form</button><span className="muted">Saving does not submit. Use "Sign and submit to EMO" below when it is complete.</span></div>
+      <div className="row"><button type="submit">Save form</button><span className="muted">Saving does not submit. Use "Sign and submit" below when it is complete.</span></div>
     </form>
   );
 }

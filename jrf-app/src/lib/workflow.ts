@@ -2,18 +2,19 @@
 // authority: it checks the actor, the step and the required fields.
 
 export type Status =
-  | "draft" | "head_review" | "returned_to_originator" | "head_preparing"
+  | "draft" | "head_review" | "returned_to_originator" | "head_preparing" | "legal_review"
   | "emo_review" | "finance_review" | "returned_to_head" | "hai_review"
   | "active" | "emo_decision" | "handover_review" | "completed" | "rejected"
   | "withdrawn" | "not_feasible" | "closed_covered" | "suspended" | "cancelled";
 
-export type Holder = "originator" | "head" | "emo" | "finance" | "hai" | null;
+export type Holder = "originator" | "head" | "emo" | "finance" | "legal" | "hai" | null;
 
 export const STATUS_LABEL: Record<Status, string> = {
   draft: "Draft",
   head_review: "Department head evaluating",
   returned_to_originator: "Returned to originator",
   head_preparing: "Department head preparing JRF",
+  legal_review: "Legal verifying the legal obligation",
   emo_review: "EMO review",
   finance_review: "Finance review (unbudgeted)",
   returned_to_head: "Returned to department head",
@@ -35,6 +36,7 @@ export const HOLDER_LABEL: Record<Exclude<Holder, null>, string> = {
   head: "Department / BU Head",
   emo: "EMO",
   finance: "Finance",
+  legal: "Legal",
   hai: "HAI",
 };
 
@@ -63,6 +65,10 @@ export const ACTIONS: Partial<Record<Status, Action[]>> = {
   returned_to_head: [
     { key: "resubmit", label: "Revise, sign and resubmit to EMO", needsReason: false, tone: "go" },
     { key: "reject", label: "Reject to originator", needsReason: true, tone: "stop" },
+  ],
+  legal_review: [
+    { key: "confirm", label: "Legal obligation verified: send to EMO", needsReason: false, tone: "go" },
+    { key: "return", label: "Not verified: return to department head", needsReason: true, tone: "back" },
   ],
   emo_review: [
     { key: "approve", label: "Approve", needsReason: false, tone: "go" },

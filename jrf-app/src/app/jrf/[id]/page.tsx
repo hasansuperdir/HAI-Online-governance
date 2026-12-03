@@ -51,7 +51,9 @@ export default async function JrfPage({ params, searchParams }: { params: Promis
   const status = o.status as Status;
   const iHold = Boolean(holderCheck?.length);
   const isEmo = Boolean(roles?.some((r) => r.role === "emo"));
-  const mine = iHold ? ACTIONS[status] ?? [] : [];
+  const toLegal = o.priority === "legal" && (status === "head_preparing" || status === "returned_to_head");
+  const mine = (iHold ? ACTIONS[status] ?? [] : []).map((a) =>
+    toLegal && (a.key === "submit" || a.key === "resubmit") ? { ...a, label: a.label.replace(/to EMO$/, "to Legal for verification") } : a);
   const emo = isEmo ? EMO_ACTIONS(status) : [];
   const originator = j?.originator as unknown as { full_name: string; email: string } | null;
   const signer = j?.signer as unknown as { full_name: string; email: string } | null;
@@ -85,7 +87,7 @@ export default async function JrfPage({ params, searchParams }: { params: Promis
 
       {headEditing && (
         <section className="card"><h2>Job Request Form</h2>
-          <p className="muted">You are the department head for this request. Complete the form, save it, then sign and submit it to EMO.</p>
+          <p className="muted">You are the department head for this request. Complete the form, save it, then sign and submit it{o.priority === "legal" ? " to Legal, who verify the legal obligation before EMO" : " to EMO"}.</p>
           <JrfForm id={id} j={j as unknown as JrfFields} codes={(codes ?? []) as BudgetCode[]} />
         </section>
       )}
