@@ -131,10 +131,21 @@ from tasks t join jrfs j on j.id = t.jrf_id
 where t.completed_at is null and is_holder(auth.uid(), j);
 
 grant usage on schema public to authenticated;
-grant select, insert, update on all tables in schema public to authenticated;
+-- Grants name this app's tables only: the database may hold other apps' tables.
+grant select, insert, update on departments, profiles, user_roles, delegations, budget_codes, jrfs,
+  jrf_events, tasks, sla_rules, notifications, riba_stages, authority_items, change_orders, jrf_year_counter
+  to authenticated;
+grant delete on user_roles, riba_stages, authority_items to authenticated;
+-- Supabase's default privileges also hand out delete and truncate; truncate ignores row level security.
+revoke truncate on departments, profiles, user_roles, delegations, budget_codes, jrfs, jrf_events, tasks,
+  sla_rules, notifications, riba_stages, authority_items, change_orders, jrf_year_counter from authenticated;
+revoke delete on departments, profiles, delegations, budget_codes, jrfs, jrf_events, tasks,
+  sla_rules, notifications, change_orders, jrf_year_counter from authenticated;
 grant select on jrf_overview, my_tasks to authenticated;
 revoke insert, update on jrf_events, tasks, notifications, jrf_year_counter from authenticated;
-revoke all on all tables in schema public from anon;
+revoke all on departments, profiles, user_roles, delegations, budget_codes, jrfs, jrf_events, tasks,
+  sla_rules, notifications, riba_stages, authority_items, change_orders, jrf_year_counter,
+  jrf_overview, my_tasks from anon;
 grant execute on function jrf_transition(uuid, text, text), change_order_decide(uuid, boolean, text) to authenticated;
 revoke execute on function jrf_transition(uuid, text, text), change_order_decide(uuid, boolean, text) from anon, public;
 
@@ -145,3 +156,8 @@ begin
   return new;
 end $$;
 create trigger on_auth_user_created after insert on auth.users for each row execute function handle_new_user();
+
+-- Accounts that existed before this app was installed.
+insert into profiles (id, email, full_name)
+select id, email, coalesce(raw_user_meta_data ->> 'full_name', '') from auth.users where email is not null
+on conflict (id) do nothing;
