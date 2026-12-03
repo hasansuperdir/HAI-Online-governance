@@ -9,6 +9,7 @@ import Section from "@/components/Section";
 import SectionNav from "@/components/SectionNav";
 import { StageList, StageEvents, StageForm, type StageEvent } from "./Lifecycle";
 import { stageNote } from "@/lib/lifecycle";
+import { PURPOSE, supersededBy } from "@/lib/delivery";
 import JrfForm, { type JrfFields, type BudgetCode } from "./JrfForm";
 import Controls, { type Baseline, type Report } from "./Controls";
 import { saveProjectIdentity, saveRequest } from "./formActions";
@@ -64,6 +65,17 @@ export default async function JrfPage({ params, searchParams }: {
     ? (await supabase.storage.from("jrf-files").createSignedUrls(files.map((f) => f.path), 600)).data ?? []
     : [];
   const linkFor = (path: string) => signed.find((s) => s.path === path)?.signedUrl;
+  // Project documents formally issued to the shared JRF. Working revisions, reviews and team-only issues never appear here.
+  const { data: shared } = await supabase.from("delivery_doc_issues")
+    .select("id, revision_id, document_id, purpose, transmittal_ref, issued_at, revision:delivery_doc_revisions(id, rev, path, file_name, submitted_at), document:delivery_documents(doc_no, title)")
+    .eq("jrf_id", id).eq("visibility", "shared_jrf").order("issued_at", { ascending: false });
+  type SharedRev = { id: string; rev: string; path: string; file_name: string; submitted_at: string };
+  const sharedList = (shared ?? []).map((i) => ({ ...i, rev: i.revision as unknown as SharedRev, doc: i.document as unknown as { doc_no: string; title: string } }));
+  const sharedRevs = new Map(sharedList.map((i) => [i.revision_id, i.rev]));
+  const sharedSuperseded = supersededBy(sharedList, sharedRevs);
+  const sharedSigned = sharedList.length
+    ? (await supabase.storage.from("delivery-docs").createSignedUrls([...new Set(sharedList.map((i) => i.rev.path))], 600)).data ?? []
+    : [];
 
   const status = o.status as Status;
   const closed = CLOSED.includes(status);
@@ -266,8 +278,8 @@ export default async function JrfPage({ params, searchParams }: {
             </Section>
           )}
 
-          <Section id="documents" title="Documents" status={filesError ? "Could not load" : files?.length ? `${files.length} file${files.length > 1 ? "s" : ""}` : "None yet"} open={openId === "documents"}>
-            {filesError ? <p className="error">Documents could not be loaded. Refresh the page.</p> : !files?.length ? <p className="muted">No documents yet.</p> : (
+          <Section id="documents" title="Documents" status={filesError ? "Could not load" : [files?.length ? `${files.length} file${files.length > 1 ? "s" : ""}` : "", sharedList.length ? `${sharedList.length} issued by HAI` : ""].filter(Boolean).join(" · ") || "None yet"} open={openId === "documents"}>
+            {filesError ? <p className="error">Documents could not be loaded. Refresh the page.</p> : !files?.length ? <p className="muted">No documents attached to the request yet.</p> : (
               <div className="scroll"><table>
                 <thead><tr><th>File</th><th>Added by</th><th>At step</th><th>Date</th></tr></thead>
                 <tbody>{files.map((f) => {
@@ -281,6 +293,19 @@ export default async function JrfPage({ params, searchParams }: {
             )}
             {!closed && <div><Uploader jrfId={id} /></div>}
             <p className="muted" style={{ margin: 0 }}>Documents cannot be deleted once added. To replace one, upload the new version with a clear name, e.g. "rev B".</p>
+            {sharedList.length > 0 && <>
+              <h3 style={{ marginBottom: 0 }}>Issued by HAI Project Delivery</h3>
+              <div className="scroll"><table>
+                <thead><tr><th>Document</th><th>Rev</th><th>Purpose</th><th>Transmittal</th><th>Issued</th></tr></thead>
+                <tbody>{sharedList.map((i) => {
+                  const href = sharedSigned.find((x) => x.path === i.rev.path)?.signedUrl;
+                  const sup = sharedSuperseded.get(i.id);
+                  return (<tr key={i.id} className={sup ? "muted" : undefined}>
+                    <td>{href ? <a href={href} target="_blank" rel="noreferrer">{i.doc.doc_no}</a> : i.doc.doc_no}<div className="muted">{i.doc.title}</div></td>
+                    <td>{i.rev.rev}{sup && <div className="muted">Superseded by Rev {sup}</div>}</td>
+                    <td>{PURPOSE[i.purpose]}</td><td>{i.transmittal_ref}</td><td>{dayTime(i.issued_at)}</td></tr>);
+                })}</tbody></table></div>
+            </>}
           </Section>
 
           <Section id="history" title="History" status={lastAt ? `Last action ${dayTime(lastAt)}` : "Not submitted yet"} open={openId === "history"}>

@@ -6,9 +6,9 @@ import Section from "@/components/Section";
 import SectionNav from "@/components/SectionNav";
 import { CLOSED, HOLDER_LABEL, STATUS_LABEL, type Holder, type Status } from "@/lib/workflow";
 import { stageName, stageNote } from "@/lib/lifecycle";
-import { DELIVERY_ROLE, DELIVERY_ROLES, LOG_LABEL } from "@/lib/delivery";
+import { DELIVERY_ROLE, DELIVERY_ROLES, LOG_LABEL, PURPOSE, REVIEW_STATE, VISIBILITY } from "@/lib/delivery";
 import { date, dayTime, isOverdue } from "@/lib/format";
-import { addMember, removeMember, setLead } from "../actions";
+import { addMember, registerDocument, removeMember, setLead } from "../actions";
 
 type Person = { full_name: string; email: string } | null;
 const who = (p: Person) => p?.full_name || p?.email || "";
@@ -27,13 +27,15 @@ export default async function DeliveryWorkspace({ params, searchParams }: {
     .eq("jrf_id", id).maybeSingle();
   if (!ws) notFound();
 
-  const [{ data: o }, { data: members }, { data: log }, { data: metricsRows, error: metricsError }, { data: canManage }, { data: hai }] = await Promise.all([
+  const [{ data: o }, { data: members }, { data: log }, { data: metricsRows, error: metricsError }, { data: canManage }, { data: hai }, { data: docs, error: docsError }, { data: canEdit }] = await Promise.all([
     supabase.from("jrf_overview").select("*").eq("id", id).single(),
     supabase.from("delivery_members").select("user_id, role, discipline, added_at, person:profiles!delivery_members_user_id_fkey(full_name, email)").eq("jrf_id", id).order("added_at"),
     supabase.from("delivery_log").select("id, action, detail, created_at, actor:profiles!delivery_log_actor_id_fkey(full_name, email)").eq("jrf_id", id).order("id", { ascending: false }).limit(200),
     supabase.rpc("project_metrics", { p_jrf: id }),
     supabase.rpc("delivery_can", { uid: user.id, p_jrf: id, perm: "manage" }),
     supabase.from("user_roles").select("user_id, person:profiles!user_roles_user_id_fkey(full_name, email, is_active)").eq("role", "hai"),
+    supabase.from("delivery_doc_status").select("*").eq("jrf_id", id).order("doc_no"),
+    supabase.rpc("delivery_can", { uid: user.id, p_jrf: id, perm: "edit" }),
   ]);
   if (!o) notFound();
   const status = o.status as Status;
@@ -48,6 +50,11 @@ export default async function DeliveryWorkspace({ params, searchParams }: {
   (members ?? []).forEach((mm) => names.set(mm.user_id, who(mm.person as unknown as Person)));
   const activeHai = (hai ?? []).filter((h) => (h.person as unknown as { is_active: boolean } | null)?.is_active);
   const lastLog = log?.[0];
+  const docList = docs ?? [];
+  const inReview = docList.filter((x) => x.review_state === "in_review").length;
+  const docOverdue = docList.filter((x) => x.review_overdue).length;
+  const docStatus = docsError ? "Could not load" : !docList.length ? "No documents yet"
+    : [`${docList.length} document${docList.length === 1 ? "" : "s"}`, inReview ? `${inReview} in review` : "", docOverdue ? `${docOverdue} overdue` : ""].filter(Boolean).join(" · ");
 
   return (
     <>
@@ -76,7 +83,36 @@ export default async function DeliveryWorkspace({ params, searchParams }: {
             <span className="muted">Forecast finish</span><span>{date(m?.forecast_finish ?? null) || date(o.eta) || "Not reported"}</span>
             <span className="muted">Workspace opened</span><span>{dayTime(ws.opened_at)}{ws.opener ? ` by ${who(ws.opener as unknown as Person)}` : ""}</span>
           </div>
-          <p className="muted" style={{ margin: 0 }}>Programme, cost and progress, Document Control, actions and risks, and stage review and handover are added to this workspace in the next build steps.</p>
+          <p className="muted" style={{ margin: 0 }}>Programme, cost and progress, actions and risks, and stage review and handover are added to this workspace in the next build steps.</p>
+        </Section>
+
+        <Section id="documents" title="Document Control" status={docStatus} open={open === "documents"}>
+          {docsError ? <p className="error">The document register could not be loaded. Refresh the page.</p>
+            : !docList.length ? <p className="muted" style={{ margin: 0 }}>No documents registered yet.</p> : (
+            <div className="scroll"><table>
+              <thead><tr><th>Document</th><th>Discipline</th><th>Current rev</th><th>Review</th><th>Last issue</th></tr></thead>
+              <tbody>{docList.map((x) => (
+                <tr key={x.id}>
+                  <td><Link href={`/delivery/${id}/documents/${x.id}`}>{x.doc_no}</Link><div className="muted">{x.title}</div></td>
+                  <td>{x.discipline}{x.doc_type ? <div className="muted">{x.doc_type}</div> : null}</td>
+                  <td>{x.rev ?? <span className="muted">None</span>}</td>
+                  <td className={x.review_overdue ? "overdue" : undefined}>{REVIEW_STATE[x.review_state]}{x.review_overdue ? <div>Overdue since {date(x.review_due)}</div> : x.review_state === "in_review" && x.review_due ? <div className="muted">Due {date(x.review_due)}</div> : null}</td>
+                  <td>{x.last_transmittal ? <>Rev {x.last_issued_rev} · {PURPOSE[x.last_purpose]}<div className="muted">{x.last_transmittal} · {VISIBILITY[x.last_visibility]}</div></> : <span className="muted">Not issued</span>}</td>
+                </tr>))}</tbody></table></div>
+          )}
+          <p className="muted" style={{ margin: 0 }}>Files are kept in restricted project storage until the SharePoint connection is set up. Only issues marked Shared JRF appear on the shared request.</p>
+          {canEdit && (
+            <form action={registerDocument} className="form">
+              <input type="hidden" name="id" value={id} />
+              <div className="grid2">
+                <label>Document number<input name="doc_no" required maxLength={60} placeholder="e.g. A201-MEP-DWG-001" /></label>
+                <label>Title<input name="title" required maxLength={200} /></label>
+                <label>Discipline (optional)<input name="discipline" maxLength={60} placeholder="e.g. MEP" /></label>
+                <label>Type (optional)<input name="doc_type" maxLength={60} placeholder="e.g. Drawing, Specification, Report" /></label>
+              </div>
+              <div><button type="submit">Register document</button></div>
+            </form>
+          )}
         </Section>
 
         <Section id="team" title="Team and permissions" status={`${members?.length ?? 0} member${members?.length === 1 ? "" : "s"}`} open={open === "team"}>

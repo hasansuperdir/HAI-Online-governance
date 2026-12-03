@@ -48,3 +48,42 @@ export async function removeModuleAdmin(f: FormData) {
   revalidatePath("/delivery");
   redirect("/delivery?" + (error || !count ? `error=${encodeURIComponent(error ? plain(error.message) : "Not removed: you do not have permission.")}` : "ok=Module+administrator+removed."));
 }
+
+// Document Control. Rules (permissions, latest revision only, acceptance before formal issue) are enforced in the database.
+const docBack = (id: string, doc: string, err: string | null, ok: string) =>
+  redirect(`/delivery/${id}/documents/${doc}?` + (err ? `error=${encodeURIComponent(err)}` : `ok=${encodeURIComponent(ok)}`));
+
+export async function registerDocument(f: FormData) {
+  const id = String(f.get("id"));
+  const supabase = await supabaseServer();
+  const { data, error } = await supabase.from("delivery_documents").insert({
+    jrf_id: id, doc_no: String(f.get("doc_no") || "").trim(), title: String(f.get("title") || "").trim(),
+    discipline: String(f.get("discipline") || "").trim(), doc_type: String(f.get("doc_type") || "").trim(),
+  }).select("id").single();
+  revalidatePath(`/delivery/${id}`);
+  if (error || !data) back(id, "documents", error?.code === "23505" ? "That document number is already registered on this project." : plain(error?.message ?? "Not registered."), "");
+  docBack(id, data!.id, null, "Document registered. Submit the first revision below.");
+}
+
+export async function recordReview(f: FormData) {
+  const id = String(f.get("id")), doc = String(f.get("doc"));
+  const supabase = await supabaseServer();
+  const { error } = await supabase.from("delivery_doc_reviews").insert({
+    revision_id: String(f.get("revision_id")), jrf_id: id, outcome: String(f.get("outcome") || ""), comments: String(f.get("comments") || "").trim(),
+  });
+  revalidatePath(`/delivery/${id}`);
+  docBack(id, doc, error ? (error.code === "23505" ? "This revision already has a review outcome." : plain(error.message)) : null, "Review recorded.");
+}
+
+export async function issueDocument(f: FormData) {
+  const id = String(f.get("id")), doc = String(f.get("doc"));
+  const supabase = await supabaseServer();
+  const { error } = await supabase.from("delivery_doc_issues").insert({
+    revision_id: String(f.get("revision_id")), document_id: doc, jrf_id: id,
+    purpose: String(f.get("purpose") || ""), visibility: String(f.get("visibility") || ""),
+    recipients: String(f.get("recipients") || "").trim(), transmittal_ref: String(f.get("transmittal_ref") || "").trim(),
+  });
+  revalidatePath(`/delivery/${id}`);
+  revalidatePath(`/jrf/${id}`);
+  docBack(id, doc, error ? (error.code === "23505" ? "This revision is already on that transmittal." : plain(error.message)) : null, "Document issued.");
+}
