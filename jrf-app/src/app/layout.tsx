@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import "./globals.css";
 import { supabaseServer } from "@/lib/supabase/server";
+import NavLinks from "@/components/NavLinks";
 
 export const metadata: Metadata = { title: "HAI Job Requests", description: "Job requests and projects, HAI" };
 
@@ -19,10 +20,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <Link className="brand" href="/">HAI Job Requests</Link>
           {user && (
             <>
-              <Link href="/">My work</Link>
-              <Link href="/jrf/new">New request</Link>
-              <Link href="/status">Status</Link>
-              <Link href="/account">Account</Link>
+              <NavLinks />
               <form action="/auth/signout" method="post"><button className="back" type="submit">Sign out</button></form>
             </>
           )}

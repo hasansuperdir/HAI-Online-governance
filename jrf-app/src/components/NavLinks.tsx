@@ -1,0 +1,23 @@
+"use client";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+
+const LINKS = [
+  { href: "/", label: "My work", match: (p: string) => p === "/" },
+  { href: "/jrf/new", label: "New request", match: (p: string) => p === "/jrf/new" },
+  { href: "/status", label: "Status", match: (p: string) => p.startsWith("/status") },
+  { href: "/account", label: "Account", match: (p: string) => p.startsWith("/account") },
+];
+
+export default function NavLinks() {
+  const path = usePathname();
+  return (
+    <>
+      {LINKS.map((l) => (
+        <Link key={l.href} href={l.href} className={l.match(path) ? "active" : ""} aria-current={l.match(path) ? "page" : undefined}>
+          {l.label}
+        </Link>
+      ))}
+    </>
+  );
+}

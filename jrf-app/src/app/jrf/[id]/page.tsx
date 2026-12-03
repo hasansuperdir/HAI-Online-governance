@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { supabaseServer } from "@/lib/supabase/server";
 import { transition } from "@/app/actions";
+import Uploader from "@/components/Uploader";
 import { ACTIONS, CLOSED, EMO_ACTIONS, HOLDER_LABEL, PRIORITY_LABEL, STATUS_LABEL, type Action, type Holder, type Status } from "@/lib/workflow";
 
 const fmt = (d: string | null) => (d ? new Date(d).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Qatar" }) : "");
@@ -34,6 +35,14 @@ export default async function JrfPage({ params, searchParams }: { params: Promis
     supabase.from("user_roles").select("role").eq("user_id", user!.id),
     supabase.from("my_tasks").select("id").eq("jrf_id", id),
   ]);
+  const { data: files } = await supabase.from("jrf_attachments")
+    .select("id, path, file_name, size_bytes, status_at_upload, uploaded_at, uploader:profiles!jrf_attachments_uploaded_by_fkey(full_name, email)")
+    .eq("jrf_id", id).order("uploaded_at");
+  // Short-lived download links; the bucket is private.
+  const signed = files?.length
+    ? (await supabase.storage.from("jrf-files").createSignedUrls(files.map((f) => f.path), 600)).data ?? []
+    : [];
+  const linkFor = (path: string) => signed.find((s) => s.path === path)?.signedUrl;
   const status = o.status as Status;
   const iHold = Boolean(holderCheck?.length);
   const isEmo = Boolean(roles?.some((r) => r.role === "emo"));
@@ -70,6 +79,24 @@ export default async function JrfPage({ params, searchParams }: { params: Promis
             <td>{c.determined_amount != null ? `QAR ${Number(c.determined_amount).toLocaleString("en-GB")}` : ""}{c.determined_days != null ? `, ${c.determined_days} days` : ""}</td></tr>))}</tbody>
         </table></div></section>
       )}
+
+      <section className="card"><h2>Documents</h2>
+        {!files?.length ? <p className="muted">No documents yet.</p> : (
+          <div className="scroll"><table>
+            <thead><tr><th>File</th><th>Added by</th><th>At step</th><th>Date</th></tr></thead>
+            <tbody>{files.map((f) => {
+              const up = f.uploader as unknown as { full_name: string; email: string } | null;
+              const href = linkFor(f.path);
+              return (<tr key={f.id}>
+                <td>{href ? <a href={href} target="_blank" rel="noreferrer">{f.file_name}</a> : f.file_name} <span className="muted">({Math.max(1, Math.round(Number(f.size_bytes) / 1024))} KB)</span></td>
+                <td>{up?.full_name || up?.email}</td>
+                <td>{f.status_at_upload ? STATUS_LABEL[f.status_at_upload as Status] : ""}</td>
+                <td>{fmt(f.uploaded_at)}</td></tr>);
+            })}</tbody></table></div>
+        )}
+        {!CLOSED.includes(status) && <div style={{ marginTop: 12 }}><Uploader jrfId={id} /></div>}
+        <p className="muted">Documents cannot be deleted once added. Upload a new version instead.</p>
+      </section>
 
       <section className="card"><h2>History</h2>
         <ol className="timeline">{events?.map((e) => {

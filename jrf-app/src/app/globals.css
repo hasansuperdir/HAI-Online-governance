@@ -15,7 +15,9 @@ body { background: var(--bg); color: var(--ink); font: 15px/1.5 var(--font); }
 a { color: var(--accent); }
 .top { display: flex; gap: 20px; align-items: center; padding: 12px max(16px, env(safe-area-inset-left, 0px)); border-bottom: 1px solid var(--line); background: var(--surface); flex-wrap: wrap; }
 .top .brand { font: 600 17px var(--display); color: var(--ink); text-decoration: none; margin-right: auto; }
-.top a { text-decoration: none; font-weight: 500; }
+.top a { text-decoration: none; font-weight: 500; padding: 6px 12px; border-radius: 8px; }
+.top a:not(.brand):hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.top a.active { background: var(--accent); color: var(--accent-ink); }
 main { max-width: 1040px; margin: 0 auto; padding: 24px max(16px, env(safe-area-inset-right, 0px)) 64px max(16px, env(safe-area-inset-left, 0px)); display: grid; gap: 20px; }
 h1 { font: 600 26px/1.2 var(--display); margin: 0; text-wrap: balance; }
 h2 { font: 600 17px var(--display); margin: 0 0 8px; }
