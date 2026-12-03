@@ -58,3 +58,15 @@ export async function saveProjectIdentity(f: FormData) {
   revalidatePath(`/jrf/${id}`);
   redirect(`/jrf/${id}` + (error ? "?error=" + encodeURIComponent(error.message.includes("project_code") ? "That project code is already used." : error.message) : "?ok=" + encodeURIComponent("Project code and name saved.")));
 }
+
+// Originator: edit the title and request text while the request is a draft or returned to them.
+export async function saveRequest(f: FormData) {
+  const id = txt(f.get("id"));
+  const title = txt(f.get("title"));
+  const description = txt(f.get("description")).slice(0, 500);
+  if (!title || !description) redirect(`/jrf/${id}?error=` + encodeURIComponent("Title and request text are required."));
+  const supabase = await supabaseServer();
+  const { error } = await supabase.from("jrfs").update({ title, description }).eq("id", id);
+  revalidatePath(`/jrf/${id}`);
+  redirect(`/jrf/${id}` + (error ? "?error=" + encodeURIComponent(error.message) : "?ok=" + encodeURIComponent("Request saved.")));
+}

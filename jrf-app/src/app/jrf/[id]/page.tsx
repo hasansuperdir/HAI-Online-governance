@@ -3,7 +3,7 @@ import { supabaseServer } from "@/lib/supabase/server";
 import { transition } from "@/app/actions";
 import Uploader from "@/components/Uploader";
 import JrfForm, { type JrfFields, type BudgetCode } from "./JrfForm";
-import { saveProjectIdentity } from "./formActions";
+import { saveProjectIdentity, saveRequest } from "./formActions";
 
 const qar = (n: number | null | undefined) => (n == null ? "" : `QAR ${Number(n).toLocaleString("en-GB")}`);
 const FUNDING: Record<string, string> = { supplementary_budget: "Supplementary budget", reallocation: "Reallocation" };
@@ -61,6 +61,7 @@ export default async function JrfPage({ params, searchParams }: { params: Promis
   const bcode = j?.budget_code as unknown as { code: string; description: string; gl_account: string } | null;
   const headEditing = iHold && (status === "head_preparing" || status === "returned_to_head");
   const haiNaming = iHold && status === "hai_review";
+  const originatorEditing = iHold && (status === "draft" || status === "returned_to_originator");
   const { data: codes } = headEditing
     ? await supabase.from("budget_codes").select("id, code, description, approved_amount, committed_amount, expense").eq("department_id", o.department_id).order("code")
     : { data: [] as BudgetCode[] };
@@ -84,7 +85,17 @@ export default async function JrfPage({ params, searchParams }: { params: Promis
         <span className="muted">RIBA stage</span><span>{o.current_riba_stage ?? "Not started"}</span>
         <span className="muted">Estimated finish</span><span className={o.eta_is_manual ? "manual" : ""}>{day(o.eta) || "Not planned yet"}{o.eta_is_manual ? " (set by HAI)" : ""}</span>
       </section>
-      <section className="card"><h2>Request</h2><p style={{ whiteSpace: "pre-wrap" }}>{j?.description}</p></section>
+      <section className="card"><h2>Request</h2>
+        {originatorEditing ? (
+          <form className="form" action={saveRequest}>
+            <input type="hidden" name="id" value={id} />
+            <label>Title<input name="title" required defaultValue={j?.title ?? ""} /></label>
+            <label>What is needed and why <span className="muted">(up to 500 characters)</span>
+              <textarea name="description" required maxLength={500} rows={7} defaultValue={j?.description ?? ""} /></label>
+            <div><button type="submit">Save changes</button> <span className="muted">Save first, then submit below.</span></div>
+          </form>
+        ) : <p style={{ whiteSpace: "pre-wrap" }}>{j?.description}</p>}
+      </section>
 
       {headEditing && (
         <section className="card"><h2>Job Request Form</h2>
