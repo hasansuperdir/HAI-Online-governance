@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC = ["/login"];
+const PUBLIC = ["/login", "/forgot", "/auth/callback"];
 
 export async function middleware(request: NextRequest) {
   let response = NextResponse.next({ request });
@@ -31,7 +31,7 @@ export async function middleware(request: NextRequest) {
   }
 
   // Users who turned on two-step verification must pass it on every sign-in.
-  if (user && path !== "/mfa" && path !== "/login") {
+  if (user && path !== "/mfa" && !PUBLIC.includes(path)) {
     const { data } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
     if (data && data.nextLevel === "aal2" && data.currentLevel !== "aal2") {
       const url = request.nextUrl.clone();

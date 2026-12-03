@@ -16,7 +16,7 @@ export default function Login() {
       password: String(f.get("password")),
     });
     if (error) {
-      setError("Email or password is wrong. Ask the HAI admin to reset your password if needed.");
+      setError("Email or password is wrong.");
       setBusy(false);
       return;
     }
@@ -34,6 +34,7 @@ export default function Login() {
         {error && <p className="error">{error}</p>}
         <button type="submit" disabled={busy}>{busy ? "Signing in" : "Sign in"}</button>
       </form>
+      <p className="muted"><a href="/forgot">Forgot your password?</a></p>
     </div>
   );
 }
