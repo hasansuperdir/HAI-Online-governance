@@ -10,7 +10,7 @@ const money = (v: FormDataEntryValue | null) => {
   return Number.isFinite(n) ? n : NaN;
 };
 const back = (id: string, error?: string, ok?: string) =>
-  redirect(`/jrf/${id}?` + (error ? `error=${encodeURIComponent(error)}` : `ok=${encodeURIComponent(ok ?? "Saved")}`) + "#controls");
+  redirect(`/jrf/${id}?` + (error ? `error=${encodeURIComponent(error)}` : `ok=${encodeURIComponent(ok ?? "Saved")}`) + "&open=controls#controls");
 
 export async function addBaseline(f: FormData) {
   const id = String(f.get("id"));

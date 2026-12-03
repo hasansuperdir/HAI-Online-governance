@@ -5,6 +5,10 @@ import Uploader from "@/components/Uploader";
 import StatusPanel from "@/components/StatusPanel";
 import StickyHeader, { type Metrics } from "@/components/StickyHeader";
 import ActionPanel from "@/components/ActionPanel";
+import Section from "@/components/Section";
+import SectionNav from "@/components/SectionNav";
+import { StageList, StageEvents, StageForm, type StageEvent } from "./Lifecycle";
+import { stageNote } from "@/lib/lifecycle";
 import JrfForm, { type JrfFields, type BudgetCode } from "./JrfForm";
 import Controls, { type Baseline, type Report } from "./Controls";
 import { saveProjectIdentity, saveRequest } from "./formActions";
@@ -30,16 +34,16 @@ function BudgetCheckView({ bc }: { bc: BudgetCheck }) {
 }
 
 export default async function JrfPage({ params, searchParams }: {
-  params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; ok?: string; draft?: string; act?: string }>;
+  params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; ok?: string; draft?: string; act?: string; open?: string }>;
 }) {
   const { id } = await params;
-  const { error, ok, draft, act } = await searchParams;
+  const { error, ok, draft, act, open } = await searchParams;
   const supabase = await supabaseServer();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) notFound();
   const { data: o } = await supabase.from("jrf_overview").select("*").eq("id", id).maybeSingle();
   if (!o) notFound();
-  const [{ data: j }, { data: events }, { data: cos }, { data: roles }, { data: holderCheck }, { data: metricsRows }, { data: baselines }, { data: reports }] = await Promise.all([
+  const [{ data: j }, { data: events }, { data: cos }, { data: roles }, { data: holderCheck }, { data: metricsRows, error: metricsError }, { data: baselines }, { data: reports }, { data: stageEvents }, { data: headOf }] = await Promise.all([
     supabase.from("jrfs").select("*, originator:profiles!jrfs_originator_id_fkey(full_name, email), signer:profiles!jrfs_head_signed_by_fkey(full_name, email), budget_code:budget_codes(code, description, gl_account)").eq("id", id).single(),
     supabase.from("jrf_events").select("id, action, from_status, to_status, comment, created_at, actor:profiles!jrf_events_actor_id_fkey(full_name, email), behalf:profiles!jrf_events_on_behalf_of_fkey(full_name, email)").eq("jrf_id", id).order("id"),
     supabase.from("change_orders").select("co_no, description, status, determined_amount, determined_days").eq("jrf_id", id).order("created_at"),
@@ -47,7 +51,9 @@ export default async function JrfPage({ params, searchParams }: {
     supabase.rpc("i_hold", { p_jrf: id }),
     supabase.rpc("project_metrics", { p_jrf: id }),
     supabase.from("project_baselines").select("id, version, bac, baseline_start, baseline_finish, reason, entered_by, entered_at, approved_at, enterer:profiles!project_baselines_entered_by_fkey(full_name, email), approver:profiles!project_baselines_approved_by_fkey(full_name, email)").eq("jrf_id", id).order("version", { ascending: false }),
-    supabase.from("progress_reports").select("id, status_date, pv, ev, ac, etc_bottom_up, forecast_finish, evidence, entered_at, enterer:profiles!progress_reports_entered_by_fkey(full_name, email)").eq("jrf_id", id).order("status_date", { ascending: false }).order("entered_at", { ascending: false }),
+    supabase.from("progress_reports").select("id, baseline_id, status_date, pv, ev, ac, etc_bottom_up, forecast_finish, evidence, entered_at, enterer:profiles!progress_reports_entered_by_fkey(full_name, email)").eq("jrf_id", id).order("status_date", { ascending: false }).order("entered_at", { ascending: false }),
+    supabase.from("lifecycle_events").select("id, stage, kind, occurred_on, owner, reason, disposition, evidence, created_at, actor:profiles!lifecycle_events_actor_id_fkey(full_name, email)").eq("jrf_id", id).order("stage").order("created_at"),
+    supabase.rpc("is_head_of", { uid: user.id, dept: o.department_id }),
   ]);
   const { data: files, error: filesError } = await supabase.from("jrf_attachments")
     .select("id, path, file_name, size_bytes, status_at_upload, uploaded_at, uploader:profiles!jrf_attachments_uploaded_by_fkey(full_name, email)")
@@ -87,17 +93,42 @@ export default async function JrfPage({ params, searchParams }: {
   const holderName = o.holder ? HOLDER_LABEL[o.holder as Exclude<Holder, null>] : "";
   const waitingText = o.holder ? `${holderName}${o.waiting_for ? `: ${o.waiting_for}` : status === "draft" ? ": submit the request to the department head" : ""}` : "Nobody (closed)";
   const overdue = !closed && isOverdue(o.due_at);
+  const lastEvent = events?.length ? events[events.length - 1] : null;
+  const financeReturned = status === "emo_review" && lastEvent?.from_status === "finance_review";
+  const stage = o.current_riba_stage as number | null;
+  const note = stageNote(stage, status, financeReturned);
+  const sEvents = (stageEvents ?? []) as unknown as StageEvent[];
+  const isHead = headOf === true;
+  const hasAction = mine.length > 0 || emo.length > 0;
+  const actionOpen = Boolean(act) || open === "action";
+  const openId = actionOpen ? "action" : open;
+  const errIn = (sec: string) => (error && openId === sec ? <p className="error" role="alert">{error}</p> : null);
+  const errElsewhere = error && !["action", "request", "form", "identity", "controls", "lifecycle", "operation", "endoflife"].includes(openId ?? "");
+  const canRecordDelivery = isHai && ["active", "emo_decision"].includes(status);
+  const canRecordOwner = (isHai || isHead) && status === "completed";
+  const missing = [3, 4, 5].filter((n) => !sEvents.some((e) => e.stage === n));
+  const ownerOwner = o.department_name ? `${o.department_name} department` : "";
+  const openCos = (cos ?? []).filter((c) => !["emo_approved", "emo_rejected", "withdrawn"].includes(c.status)).length;
+  const lastAt = lastEvent?.created_at ?? null;
+  const reportCount = (reports ?? []).length;
+  const ctrlStatus = !m ? "" : m.baseline_version != null
+    ? `Baseline v${m.baseline_version} approved · ${reportCount ? `Last report ${date((reports ?? [])[0]?.status_date)}` : "Report due"}`
+    : m.pending_version ? "Awaiting EMO baseline approval" : "Baseline pending";
+  const jrfStatus = headEditing ? "Your input needed" : j?.head_signed_at ? `Signed · ${status === "emo_review" ? "Awaiting EMO" : STATUS_LABEL[status]}` : formStarted ? "Being prepared" : "Not started";
+  const s7 = sEvents.filter((e) => e.stage === 7).at(-1);
+  const s8 = sEvents.filter((e) => e.stage === 8).at(-1);
   return (
     <>
       <p className="crumbs"><Link href="/">My work</Link> / {o.jrf_no}</p>
       <StickyHeader jrfNo={o.jrf_no} projectCode={o.project_code} title={o.project_name ?? o.title} statusLabel={STATUS_LABEL[status]}
-        ribaStage={o.current_riba_stage} waitingFor={holderName || "nobody"} dueAt={o.due_at} overdue={overdue} closed={closed}
-        hasAction={mine.length > 0 || emo.length > 0} returned={status === "returned_to_originator" || status === "returned_to_head"}
-        suspended={status === "suspended"} m={m} />
+        stage={stage} stageNote={note} waitingFor={holderName || "nobody"} dueAt={o.due_at} overdue={overdue} closed={closed}
+        hasAction={hasAction} returned={status === "returned_to_originator" || status === "returned_to_head" || financeReturned}
+        suspended={status === "suspended"} m={m} metricsError={Boolean(metricsError)} eta={o.eta} etaManual={Boolean(o.eta_is_manual)} />
+      <SectionNav openId={openId} />
       <div className="jrf-layout">
         <div className="jrf-main">
           <h1>{o.project_name ?? o.title}</h1>
-          {error && <p className="card error" role="alert">{error}</p>}
+          {errElsewhere && <p className="card error" role="alert">{error}</p>}
           {ok && <p className="card" role="status">{ok}</p>}
           <section className="card kv">
             <span className="muted">Waiting for</span><span>{waitingText}</span>
@@ -109,16 +140,18 @@ export default async function JrfPage({ params, searchParams }: {
             <span className="muted">Last update</span><span>{dayTime(o.updated_at)}</span>
           </section>
 
-          {(mine.length > 0 || emo.length > 0) && (
-            <section className="card" id="action">
-              {mine.length > 0 && <><h2>Your action</h2><ActionPanel id={id} actions={mine} scope="holder" draft={act && mine.some((a) => a.key === act) ? draft : undefined} lastAction={act} /></>}
-              {emo.length > 0 && <div style={{ marginTop: mine.length ? 18 : 0 }}><h2>EMO powers</h2>
+          {hasAction && (
+            <Section id="action" title="Your action" status={`Action required · ${STATUS_LABEL[status]}`} open={actionOpen || hasAction}>
+              {errIn("action")}
+              {mine.length > 0 && <ActionPanel id={id} actions={mine} scope="holder" draft={act && mine.some((a) => a.key === act) ? draft : undefined} lastAction={act} />}
+              {emo.length > 0 && <div style={{ marginTop: mine.length ? 18 : 0 }}><h3>EMO powers</h3>
                 <p className="muted" style={{ marginTop: 0 }}>Only EMO can suspend or cancel. A reason is required.</p>
                 <ActionPanel id={id} actions={emo} scope="emo" draft={act && emo.some((a) => a.key === act) ? draft : undefined} lastAction={act} /></div>}
-            </section>
+            </Section>
           )}
 
-          <section className="card"><h2>Request</h2>
+          <Section id="request" title="Request" status={`${status === "draft" ? "Draft" : "Raised"} · ${PRIORITY_LABEL[o.priority as keyof typeof PRIORITY_LABEL]}`} open={openId === "request" || originatorEditing}>
+            {errIn("request")}
             {originatorEditing ? (
               <form className="form" action={saveRequest}>
                 <input type="hidden" name="id" value={id} />
@@ -127,69 +160,106 @@ export default async function JrfPage({ params, searchParams }: {
                   <textarea name="description" required maxLength={500} rows={7} defaultValue={j?.description ?? ""} /></label>
                 <div><button type="submit">Save changes</button> <span className="muted">Save first, then submit from Your action.</span></div>
               </form>
-            ) : <p style={{ whiteSpace: "pre-wrap" }}>{j?.description}</p>}
-          </section>
+            ) : <p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{j?.description}</p>}
+          </Section>
 
-          {headEditing && (
-            <section className="card"><h2>Job Request Form</h2>
-              <p className="muted">You are the department head for this request. Complete the form, save it, then sign and submit it{o.priority === "legal" ? " to Legal, who verify the legal obligation before EMO" : " to EMO"}. Fields marked * are required to sign.</p>
-              {bc && <p><strong>Budget check (as saved): </strong><BudgetCheckView bc={bc} /></p>}
-              <JrfForm id={id} j={j as unknown as JrfFields} codes={(codes ?? []) as BudgetCode[]} />
-            </section>
-          )}
-          {!headEditing && formStarted && (
-            <section className="card"><h2>Job Request Form</h2>
-              <div className="kv">
-                <span className="muted">Scope of work</span><span style={{ whiteSpace: "pre-wrap" }}>{j?.scope_of_work}</span>
-                {j?.requirements && <><span className="muted">Requirements</span><span style={{ whiteSpace: "pre-wrap" }}>{j.requirements}</span></>}
-                <span className="muted">Target completion</span><span>{date(j?.target_completion ?? null)}{j?.target_fixed ? " (fixed date)" : ""}{j?.schedule_notes ? `. ${j.schedule_notes}` : ""}</span>
-                <span className="muted">Justification</span><span style={{ whiteSpace: "pre-wrap" }}>{j?.benefit_justification}</span>
-                <span className="muted">Budget</span><span>{j?.budget_mode === "budgeted" ? `Budgeted, ${bcode?.code ?? ""} ${bcode?.description ?? ""}${bcode?.gl_account ? `, GL ${bcode.gl_account}` : ""}` : j?.budget_mode === "unbudgeted" ? "Unbudgeted (needs Finance approval)" : ""}{j?.expense ? `, ${String(j.expense).toUpperCase()}` : ""}</span>
-                {j?.budget_mode === "budgeted" && <><span className="muted">Amount requested</span><span>{qar(j.budget_amount)}</span></>}
-                {bc && <><span className="muted">Budget check</span><BudgetCheckView bc={bc} /></>}
-                {j?.budget_mode === "unbudgeted" && <>
-                  <span className="muted">Estimated cost</span><span>{qar(j.estimated_cost)}{j.funding ? `, funded by ${FUNDING[j.funding]}` : ""}</span>
-                  {j.non_revenue ? <>
-                    <span className="muted">Compliance / risk</span><span style={{ whiteSpace: "pre-wrap" }}>{j.compliance_justification}</span>
-                    <span className="muted">Life-cycle cost</span><span>{qar(j.life_cycle_cost)}</span>
-                  </> : <>
-                    <span className="muted">Business case</span><span>NPV {qar(j.npv)} at {j.discount_rate}%, IRR {j.irr_pct}%, payback {j.payback_years} years, ROI {j.roi_pct}%</span>
+          {(headEditing || formStarted) && (
+            <Section id="form" title="Job Request Form" status={jrfStatus} open={openId === "form" || headEditing}>
+              {errIn("form")}
+              {headEditing ? <>
+                <p className="muted" style={{ margin: 0 }}>You are the department head for this request. Complete the form, save it, then sign and submit it{o.priority === "legal" ? " to Legal, who verify the legal obligation before EMO" : " to EMO"}. Fields marked * are required to sign.</p>
+                {bc && <p><strong>Budget check (as saved): </strong><BudgetCheckView bc={bc} /></p>}
+                <JrfForm id={id} j={j as unknown as JrfFields} codes={(codes ?? []) as BudgetCode[]} />
+              </> : (
+                <div className="kv">
+                  <span className="muted">Scope of work</span><span style={{ whiteSpace: "pre-wrap" }}>{j?.scope_of_work}</span>
+                  {j?.requirements && <><span className="muted">Requirements</span><span style={{ whiteSpace: "pre-wrap" }}>{j.requirements}</span></>}
+                  <span className="muted">Target completion</span><span>{date(j?.target_completion ?? null)}{j?.target_fixed ? " (fixed date)" : ""}{j?.schedule_notes ? `. ${j.schedule_notes}` : ""}</span>
+                  <span className="muted">Justification</span><span style={{ whiteSpace: "pre-wrap" }}>{j?.benefit_justification}</span>
+                  <span className="muted">Budget</span><span>{j?.budget_mode === "budgeted" ? `Budgeted, ${bcode?.code ?? ""} ${bcode?.description ?? ""}${bcode?.gl_account ? `, GL ${bcode.gl_account}` : ""}` : j?.budget_mode === "unbudgeted" ? "Unbudgeted (needs Finance approval)" : ""}{j?.expense ? `, ${String(j.expense).toUpperCase()}` : ""}</span>
+                  {j?.budget_mode === "budgeted" && <><span className="muted">Amount requested</span><span>{qar(j.budget_amount)}</span></>}
+                  {bc && <><span className="muted">Budget check</span><BudgetCheckView bc={bc} /></>}
+                  {j?.budget_mode === "unbudgeted" && <>
+                    <span className="muted">Estimated cost</span><span>{qar(j.estimated_cost)}{j.funding ? `, funded by ${FUNDING[j.funding]}` : ""}</span>
+                    {j.non_revenue ? <>
+                      <span className="muted">Compliance / risk</span><span style={{ whiteSpace: "pre-wrap" }}>{j.compliance_justification}</span>
+                      <span className="muted">Life-cycle cost</span><span>{qar(j.life_cycle_cost)}</span>
+                    </> : <>
+                      <span className="muted">Business case</span><span>NPV {qar(j.npv)} at {j.discount_rate}%, IRR {j.irr_pct}%, payback {j.payback_years} years, ROI {j.roi_pct}%</span>
+                    </>}
                   </>}
-                </>}
-                {j?.head_signed_at && <><span className="muted">Signed by</span><span>{who(signer)}, {dayTime(j.head_signed_at)}. The signed version is frozen in the history.</span></>}
-              </div>
-            </section>
-          )}
-          {haiNaming && (
-            <section className="card"><h2>Project identity</h2>
-              <p className="muted">Give the project a code and a name before accepting it. Code: 2 to 20 letters, digits or hyphens, e.g. A200.</p>
-              <form className="form" action={saveProjectIdentity}>
-                <input type="hidden" name="id" value={id} />
-                <div className="grid2">
-                  <label>Project code<input name="project_code" defaultValue={j?.project_code ?? ""} required maxLength={20} pattern="[A-Za-z0-9][A-Za-z0-9\-]{1,19}" /></label>
-                  <label>Project name<input name="project_name" defaultValue={j?.project_name ?? ""} required maxLength={160} /></label>
+                  {j?.head_signed_at && <><span className="muted">Signed by</span><span>{who(signer)}, {dayTime(j.head_signed_at)}. The signed version is frozen in the history.</span></>}
                 </div>
-                <div><button type="submit" className="back">Save code and name</button></div>
-              </form>
-            </section>
+              )}
+            </Section>
+          )}
+
+          {(haiNaming || o.project_code) && (
+            <Section id="identity" title="Project identity" status={o.project_code ? "Code assigned" : "Code needed"} open={openId === "identity" || (haiNaming && !o.project_code)}>
+              {errIn("identity")}
+              {haiNaming ? <>
+                <p className="muted" style={{ margin: 0 }}>Give the project a code and a name before accepting it. Code: 2 to 20 letters, digits or hyphens, e.g. A200.</p>
+                <form className="form" action={saveProjectIdentity}>
+                  <input type="hidden" name="id" value={id} />
+                  <div className="grid2">
+                    <label>Project code<input name="project_code" defaultValue={j?.project_code ?? ""} required maxLength={20} pattern="[A-Za-z0-9][A-Za-z0-9\-]{1,19}" /></label>
+                    <label>Project name<input name="project_name" defaultValue={j?.project_name ?? ""} required maxLength={160} /></label>
+                  </div>
+                  <div><button type="submit" className="back">Save code and name</button></div>
+                </form>
+              </> : <div className="kv"><span className="muted">Project code</span><span>{o.project_code}</span><span className="muted">Project name</span><span>{o.project_name}</span></div>}
+            </Section>
           )}
 
           {m?.can_see && ["hai_review", "active", "emo_decision", "handover_review", "completed", "suspended"].includes(status) && (
-            <Controls id={id} baselines={(baselines ?? []) as unknown as Baseline[]} reports={(reports ?? []) as unknown as Report[]}
-              canEnter={isHai && ["hai_review", "active", "emo_decision"].includes(status)}
-              canEnterReport={isHai && ["active", "emo_decision", "handover_review"].includes(status)}
-              canApprove={has("emo")} me={user.id} />
+            <Section id="controls" title="Project controls" status={ctrlStatus} open={openId === "controls"}>
+              {errIn("controls")}
+              <Controls id={id} baselines={(baselines ?? []) as unknown as Baseline[]} reports={(reports ?? []) as unknown as Report[]}
+                canEnter={isHai && ["hai_review", "active", "emo_decision"].includes(status)}
+                canEnterReport={isHai && ["active", "emo_decision", "handover_review"].includes(status) && (baselines ?? []).some((b) => b.approved_at)}
+                canApprove={has("emo")} me={user.id} />
+            </Section>
           )}
+
+          <Section id="lifecycle" title="RIBA and handover" status={stage != null ? `Stage ${stage}${note ? ` · ${note}` : ""}` : ""} open={openId === "lifecycle"}>
+            {errIn("lifecycle")}
+            <StageList current={stage} events={sEvents} />
+            {status === "active" && missing.length > 0 && <p className="muted" style={{ margin: 0 }}>Before handover, HAI records stage {missing.join(", ")} as entered, completed or skipped with a reason.</p>}
+            {status === "handover_review" && <p style={{ margin: 0 }}>The department head checks the handover against the signed scope. The request is completed only when the head accepts. If returned, it stays open at Stage 6.</p>}
+            <StageEvents events={sEvents.filter((e) => e.stage <= 6)} />
+            {canRecordDelivery && (
+              <details><summary>Record a delivery stage (3 to 5)</summary>
+                <StageForm id={id} stages={[3, 4, 5]} section="lifecycle" kinds={["entered", "completed", "skipped"]} defaultOwner="HAI" />
+              </details>
+            )}
+          </Section>
+
+          {status === "completed" && <>
+            <Section id="operation" title="Owner operation" status={s7 ? `Stage 7 · ${o.department_name ?? "Owner"}` : "Stage 7 · Not recorded"} open={openId === "operation"}>
+              {errIn("operation")}
+              <p className="muted" style={{ margin: 0 }}>The request stays completed. Record when the owner took the asset into use.</p>
+              <StageEvents events={sEvents.filter((e) => e.stage === 7)} />
+              {canRecordOwner && <StageForm id={id} stages={[7]} section="operation" kinds={["entered", "completed"]} defaultOwner={ownerOwner} />}
+            </Section>
+            <Section id="endoflife" title="End of life" status={s8 ? `Stage 8 · ${s8.disposition || "Recorded"}` : "Stage 8 · Pending"} open={openId === "endoflife"}>
+              {errIn("endoflife")}
+              <p className="muted" style={{ margin: 0 }}>Disposal or retirement, with owner, date, disposition and evidence. HAI extension to the RIBA stages.</p>
+              <StageEvents events={sEvents.filter((e) => e.stage === 8)} />
+              {canRecordOwner && <StageForm id={id} stages={[8]} section="endoflife" kinds={["entered", "completed"]} defaultOwner={ownerOwner} endOfLife />}
+            </Section>
+          </>}
 
           {Boolean(cos?.length) && (
-            <section className="card"><h2>Change orders</h2><div className="scroll"><table>
-              <thead><tr><th>No</th><th>Description</th><th>Status</th><th>Determined</th></tr></thead>
-              <tbody>{cos!.map((c) => (<tr key={c.co_no}><td>{c.co_no}</td><td>{c.description}</td><td>{c.status.replaceAll("_", " ")}</td>
-                <td>{c.determined_amount != null ? qar(c.determined_amount) : ""}{c.determined_days != null ? `, ${c.determined_days} days` : ""}</td></tr>))}</tbody>
-            </table></div></section>
+            <Section id="changes" title="Change orders" status={`${openCos} open · ${cos!.length} total`} open={openId === "changes"}>
+              <div className="scroll"><table>
+                <thead><tr><th>No</th><th>Description</th><th>Status</th><th>Determined</th></tr></thead>
+                <tbody>{cos!.map((c) => (<tr key={c.co_no}><td>{c.co_no}</td><td>{c.description}</td><td>{c.status.replaceAll("_", " ")}</td>
+                  <td>{c.determined_amount != null ? qar(c.determined_amount) : ""}{c.determined_days != null ? `, ${c.determined_days} days` : ""}</td></tr>))}</tbody>
+              </table></div>
+            </Section>
           )}
 
-          <section className="card" id="documents"><h2>Documents</h2>
+          <Section id="documents" title="Documents" status={filesError ? "Could not load" : files?.length ? `${files.length} file${files.length > 1 ? "s" : ""}` : "None yet"} open={openId === "documents"}>
             {filesError ? <p className="error">Documents could not be loaded. Refresh the page.</p> : !files?.length ? <p className="muted">No documents yet.</p> : (
               <div className="scroll"><table>
                 <thead><tr><th>File</th><th>Added by</th><th>At step</th><th>Date</th></tr></thead>
@@ -202,11 +272,11 @@ export default async function JrfPage({ params, searchParams }: {
                     <td>{dayTime(f.uploaded_at)}</td></tr>);
                 })}</tbody></table></div>
             )}
-            {!closed && <div style={{ marginTop: 12 }}><Uploader jrfId={id} /></div>}
-            <p className="muted">Documents cannot be deleted once added. To replace one, upload the new version with a clear name, e.g. "rev B".</p>
-          </section>
+            {!closed && <div><Uploader jrfId={id} /></div>}
+            <p className="muted" style={{ margin: 0 }}>Documents cannot be deleted once added. To replace one, upload the new version with a clear name, e.g. "rev B".</p>
+          </Section>
 
-          <section className="card" id="history"><h2>History</h2>
+          <Section id="history" title="History" status={lastAt ? `Last action ${dayTime(lastAt)}` : "Not submitted yet"} open={openId === "history"}>
             <ol className="timeline">{events?.map((e) => {
               const actor = e.actor as unknown as Person;
               const behalf = e.behalf as unknown as Person;
@@ -217,7 +287,7 @@ export default async function JrfPage({ params, searchParams }: {
                 </li>);
             })}</ol>
             {!events?.length && <p className="muted">Not submitted yet.</p>}
-          </section>
+          </Section>
         </div>
         <StatusPanel jrfNo={o.jrf_no} status={status} statusLabel={STATUS_LABEL[status]} waitingFor={waitingText}
           respondBy={closed ? "" : dayTime(o.due_at)} overdue={overdue}

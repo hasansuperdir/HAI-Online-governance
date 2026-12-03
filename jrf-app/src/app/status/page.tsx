@@ -1,3 +1,4 @@
+import { stageName } from "@/lib/lifecycle";
 import Link from "next/link";
 import { supabaseServer } from "@/lib/supabase/server";
 import { HOLDER_LABEL, STATUS_LABEL, type Holder, type Status } from "@/lib/workflow";
@@ -29,7 +30,7 @@ export default async function StatusPage({ searchParams }: { searchParams: Promi
           <span className="muted">Where it is</span><span><strong>{STATUS_LABEL[o.status as Status]}</strong></span>
           <span className="muted">With</span><span>{o.holder ? `${HOLDER_LABEL[o.holder as Exclude<Holder, null>]}: ${o.waiting_for ?? ""}` : "Closed"}</span>
           <span className="muted">Respond by</span><span className={o.holder && isOverdue(o.due_at) ? "overdue" : ""}>{o.holder ? `${isOverdue(o.due_at) ? "Overdue: " : ""}${dayTime(o.due_at)}` : "Closed"}</span>
-          <span className="muted">RIBA stage</span><span>{o.current_riba_stage ?? "Not started"}</span>
+          <span className="muted">Stage</span><span>{o.current_riba_stage != null ? stageName(o.current_riba_stage) : "Not started"}</span>
           <span className="muted">Last update</span><span>{dayTime(o.updated_at)}</span>
           <span className="muted">Estimated finish</span><span className={o.eta_is_manual ? "manual" : ""}>{date(o.eta) || "Not planned yet"}{o.eta ? (o.eta_is_manual ? " (forecast set by HAI)" : " (forecast from stage plan)") : ""}</span>
           <span className="muted">Change orders</span><span>{o.change_order_count}</span>
