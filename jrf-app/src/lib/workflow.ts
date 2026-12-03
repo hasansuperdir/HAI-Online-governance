@@ -25,7 +25,7 @@ export const STATUS_LABEL: Record<Status, string> = {
   completed: "Completed",
   rejected: "Rejected",
   withdrawn: "Withdrawn",
-  not_feasible: "Not feasible (returned)",
+  not_feasible: "Not feasible (closed, old rule)",
   closed_covered: "Closed: covered by LPO / contract",
   suspended: "Suspended by EMO",
   cancelled: "Cancelled by EMO",
@@ -81,7 +81,7 @@ export const ACTIONS: Partial<Record<Status, Action[]>> = {
   hai_review: [
     { key: "accept", label: "Feasible: start project", needsReason: false, tone: "go" },
     { key: "covered", label: "Covered by LPO / contract: close", needsReason: true, tone: "stop" },
-    { key: "not_feasible", label: "Not feasible: return", needsReason: true, tone: "back" },
+    { key: "not_feasible", label: "Not feasible: return to department head", needsReason: true, tone: "back" },
   ],
   active: [
     { key: "ask_emo", label: "Ask EMO (stage gate or over budget)", needsReason: true, tone: "back" },
